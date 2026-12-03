@@ -484,7 +484,7 @@ restore_db_from_sql(){
 archive_source_to_file(){
     local OUT_FILE="$1"
     local BACKUP_TARGET=""
-    local -a EXCLUDE_OPTS=()
+    local -a EXCLUDE_OPTS=() TARGETS=()
     local SRC_SIZE_MB=0
     local START_TIME
 
@@ -501,7 +501,7 @@ archive_source_to_file(){
 
         # Build targets from comma-separated paths
         sp_backup_targets "$DOMAIN_PATH/public_html" "$BK_CUSTOM_PATHS" || return 1
-        local -a TARGETS=("${SP_BACKUP_TARGETS[@]}")
+        TARGETS=("${SP_BACKUP_TARGETS[@]}")
 
         if [ "${#TARGETS[@]}" -eq 0 ]; then
             fail "No valid BACKUP_PATHS found in backup.env"
@@ -559,49 +559,60 @@ archive_source_to_file(){
 
     SRC_SIZE_MB=${SRC_SIZE_MB:-0}
     local SRC_SIZE_BYTES=$((SRC_SIZE_MB * 1024 * 1024))
-    START_TIME=$(date +%s)
 
     show_operation_eta "Archive files - $APP_TYPE (tar.gz)" "$SRC_SIZE_MB" "tar_gz"
 
-    if [ "$BACKUP_TARGET" = "custom" ]; then
-        # Custom paths: tar specific dirs
-        if backup_progress_available && [ "$SRC_SIZE_BYTES" -gt 0 ]; then
-            (set -o pipefail; tar -cf - "${EXCLUDE_OPTS[@]}" -C "$DOMAIN_PATH/public_html" -- "${TARGETS[@]}" | backup_stream_progress "$SRC_SIZE_BYTES" | gzip > "$OUT_FILE")
-        else
-            local HB_PID=""
-            [ -t 1 ] && { start_heartbeat "Archiving files" "$OUT_FILE"; HB_PID=$HEARTBEAT_PID; }
-            tar -czf "$OUT_FILE" "${EXCLUDE_OPTS[@]}" -C "$DOMAIN_PATH/public_html" -- "${TARGETS[@]}"
-            local CMD_STATUS=$?
-            [ -n "$HB_PID" ] && stop_heartbeat "$HB_PID"
-            ( exit "$CMD_STATUS" )
-        fi
-    elif [ "$BACKUP_TARGET" = "." ]; then
-        # Laravel/Node.js: backup from inside public_html
-        if backup_progress_available && [ "$SRC_SIZE_BYTES" -gt 0 ]; then
-            (set -o pipefail; tar -cf - "${EXCLUDE_OPTS[@]}" -C "$DOMAIN_PATH/public_html" . | backup_stream_progress "$SRC_SIZE_BYTES" | gzip > "$OUT_FILE")
-        else
-            local HB_PID=""
-            [ -t 1 ] && { start_heartbeat "Archiving files" "$OUT_FILE"; HB_PID=$HEARTBEAT_PID; }
-            tar -czf "$OUT_FILE" "${EXCLUDE_OPTS[@]}" -C "$DOMAIN_PATH/public_html" .
-            local CMD_STATUS=$?
-            [ -n "$HB_PID" ] && stop_heartbeat "$HB_PID"
-            ( exit "$CMD_STATUS" )
-        fi
-    else
-        # WordPress/PHP: backup public_html directory
-        if backup_progress_available && [ "$SRC_SIZE_BYTES" -gt 0 ]; then
-            (set -o pipefail; tar -cf - "${EXCLUDE_OPTS[@]}" -C "$DOMAIN_PATH" public_html | backup_stream_progress "$SRC_SIZE_BYTES" | gzip > "$OUT_FILE")
-        else
-            local HB_PID=""
-            [ -t 1 ] && { start_heartbeat "Archiving files" "$OUT_FILE"; HB_PID=$HEARTBEAT_PID; }
-            tar -czf "$OUT_FILE" "${EXCLUDE_OPTS[@]}" -C "$DOMAIN_PATH" public_html
-            local CMD_STATUS=$?
-            [ -n "$HB_PID" ] && stop_heartbeat "$HB_PID"
-            ( exit "$CMD_STATUS" )
-        fi
+    local SOURCE_DIR="$DOMAIN_PATH/public_html"
+    if [ "$BACKUP_TARGET" != "custom" ]; then
+        TARGETS=("$BACKUP_TARGET")
+        [ "$BACKUP_TARGET" != "public_html" ] || SOURCE_DIR="$DOMAIN_PATH"
     fi
 
-    local STATUS=$?
+    local TAR_ERRORS
+    TAR_ERRORS=$(mktemp) || return 1
+    local -a PIPE_STATUSES
+    local ATTEMPT STATUS STAGE_STATUS DOWNSTREAM_STATUS HB_PID
+    for ATTEMPT in 1 2; do
+        START_TIME=$(date +%s)
+        HB_PID=""
+        if backup_progress_available && [ "$SRC_SIZE_BYTES" -gt 0 ]; then
+            if LC_ALL=C tar -cf - "${EXCLUDE_OPTS[@]}" -C "$SOURCE_DIR" -- "${TARGETS[@]}" 2>"$TAR_ERRORS" |
+                backup_stream_progress "$SRC_SIZE_BYTES" | gzip > "$OUT_FILE"; then
+                PIPE_STATUSES=("${PIPESTATUS[@]}")
+            else
+                PIPE_STATUSES=("${PIPESTATUS[@]}")
+            fi
+        else
+            [ -t 1 ] && { start_heartbeat "Archiving files" "$OUT_FILE"; HB_PID=$HEARTBEAT_PID; }
+            if LC_ALL=C tar -cf - "${EXCLUDE_OPTS[@]}" -C "$SOURCE_DIR" -- "${TARGETS[@]}" 2>"$TAR_ERRORS" |
+                gzip > "$OUT_FILE"; then
+                PIPE_STATUSES=("${PIPESTATUS[@]}")
+            else
+                PIPE_STATUSES=("${PIPESTATUS[@]}")
+            fi
+        fi
+        [ -z "$HB_PID" ] || stop_heartbeat "$HB_PID"
+        cat "$TAR_ERRORS" >&2
+
+        # Preserve the rightmost failure and retry only tar's source-change warning.
+        DOWNSTREAM_STATUS=0
+        for STAGE_STATUS in "${PIPE_STATUSES[@]:1}"; do
+            [ "$STAGE_STATUS" -eq 0 ] || DOWNSTREAM_STATUS=$STAGE_STATUS
+        done
+        STATUS=$DOWNSTREAM_STATUS
+        [ "$STATUS" -ne 0 ] || STATUS=${PIPE_STATUSES[0]}
+        if [ "$ATTEMPT" -ne 1 ] || [ "${PIPE_STATUSES[0]}" -ne 1 ] ||
+            [ "$DOWNSTREAM_STATUS" -ne 0 ] ||
+            ! grep -qE '^tar: .+: file changed as we read it$' "$TAR_ERRORS" ||
+            grep -qvE '^tar: .+: file changed as we read it$' "$TAR_ERRORS"; then
+            break
+        fi
+
+        rm -f -- "$OUT_FILE" || break
+        warn "Source changed during archiving. Retrying file archive once."
+        show_operation_eta "Retry file archive - $APP_TYPE (tar.gz)" "$SRC_SIZE_MB" "tar_gz"
+    done
+    rm -f -- "$TAR_ERRORS"
     if [ $STATUS -eq 0 ]; then
         record_backup_timing tar_gz "$SRC_SIZE_MB" "$START_TIME"
         show_elapsed "$START_TIME"

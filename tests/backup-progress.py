@@ -45,4 +45,39 @@ done
         with tarfile.open(root / f'{stack}.tar.gz') as archive:
             name = 'public_html/content.txt' if stack in ('wordpress', 'php') else './content.txt'
             assert archive.extractfile(name).read() == b'backup payload'
-print('PASS: stream integrity, quiet logs, repeat upgrade loads, calibrated ETA, four application stacks')
+    retry_script = script.split('for APP_TYPE in')[0] + f'''APP_TYPE=wordpress
+tar() {{
+    printf '%s\n' attempt >> "{root}/attempts"
+    command tar "$@" || return
+    if [ "$SCENARIO" = fatal ]; then
+        echo 'tar: source: Cannot open: Permission denied' >&2
+        return 2
+    fi
+    if [ "$SCENARIO" != transient ] || [ "$(wc -l < "{root}/attempts")" -eq 1 ]; then
+        echo 'tar: public_html/wp-content: file changed as we read it' >&2
+        return 1
+    fi
+}}
+gzip() {{
+    command gzip "$@" || return
+    [ "$SCENARIO" != gzip_error ]
+}}
+if [ "$SCENARIO" = fallback ]; then
+    backup_progress_available() {{ return 1; }}
+    SCENARIO=transient
+fi
+archive_source_to_file "{root}/retry.tar.gz"
+'''
+    for scenario, count, status in (
+        ('transient', 2, 0), ('fallback', 2, 0), ('persistent', 2, 1),
+        ('fatal', 1, 2), ('gzip_error', 1, 1),
+    ):
+        (root / 'attempts').write_text('')
+        result = subprocess.run(['bash', '-c', retry_script], capture_output=True,
+                                env={**os.environ, 'SCENARIO': scenario})
+        assert result.returncode == status, (scenario, result)
+        assert len((root / 'attempts').read_text().splitlines()) == count, scenario
+        if status == 0:
+            with tarfile.open(root / 'retry.tar.gz') as archive:
+                assert archive.extractfile('public_html/content.txt').read() == b'backup payload'
+print('PASS: stream integrity, quiet logs, repeat upgrade loads, calibrated ETA, four application stacks, targeted archive retries')

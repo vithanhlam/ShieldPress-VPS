@@ -1,3 +1,9 @@
+## v1.3.157 — 2026-12-03 — Retry backups when source files change during archiving
+
+- Retry the file archive once when GNU tar reports that a source file or directory changed during archiving and all downstream stages succeed. Discard the first archive and reuse the existing database dump for full backups.
+- Preserve errors from tar, progress reporting, and gzip. A second failed attempt still fails the backup.
+- Verify on the AlmaLinux 9.8 test VPS that GNU tar detects a live change to a WordPress directory and that the retry creates a readable archive containing the new file.
+
 ## v1.3.156 — 2026-11-23 — Deleting a domain stops its SSL auto-renew
 
 - Fix `certbot renew` failing on servers where domains were deleted or moved to another host. Deleting a domain removed its vhost and files but left `/etc/letsencrypt/renewal/<domain>.conf`, so Certbot kept trying to renew a certificate whose validation now reached another server (404 on `/.well-known/acme-challenge/`). One such lineage made the whole `certbot renew` run exit 1, and the renewal of the certificates that were still hosted could be skipped or reported as failed.
