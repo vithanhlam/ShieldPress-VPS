@@ -690,6 +690,20 @@ patch_20261122_acme_renewal_repair(){
     fi
 }
 
+patch_nginx_certbot_paths(){
+    local ID="SP_20261211_NGINX_CERTBOT_PATHS"
+    patch_applied "$ID" && return 0
+    if ! command -v certbot >/dev/null 2>&1; then
+        return 0
+    fi
+    if DOMAINS_ROOT="$DOMAINS_ROOT" python3 "$BASE_DIR/modules/ssl/repair-nginx-certbot-paths.py"; then
+        patch_mark_done "$ID"
+    else
+        fail "Nginx certificate path repair incomplete; remains pending for retry"
+        return 1
+    fi
+}
+
 patch_wp_recovery_output(){
     local ID="SP_20261005_WP_RECOVERY_SCAN_LOCK"
     local unit="shieldpress-wp-recovery.service"
@@ -1173,6 +1187,7 @@ apply_all_patches(){
     patch_1331_resize_php_pools || ssl_status=$?
     patch_ssl_auto_renew || ssl_status=$?
     patch_20261122_acme_renewal_repair || ssl_status=$?
+    patch_nginx_certbot_paths || ssl_status=$?
     patch_wp_recovery_output || ssl_status=$?
     patch_wp_cache_recovery || ssl_status=$?
     patch_wp_purge_worker || ssl_status=$?

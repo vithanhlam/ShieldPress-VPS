@@ -1,3 +1,9 @@
+## v1.3.158 — 2026-12-11 — Serve renewed TLS certificates through Nginx
+
+- Repair managed vhosts that still serve copied certificates after Certbot renews them. Reconnect the certificate and key to the matching Certbot lineage so a reload picks up renewals.
+- Recognize certificates labeled custom only when the copied certificate matches a Certbot archive fingerprint and the production ACME provider is known. Update the provider metadata and restore the original files if Nginx rejects the changes.
+- Verify the upgrade and a second run on the test VPS. The 13 hostnames previously serving expired copies pass direct TLS verification.
+
 ## v1.3.157 — 2026-12-03 — Retry backups when source files change during archiving
 
 - Retry the file archive once when GNU tar reports that a source file or directory changed during archiving and all downstream stages succeed. Discard the first archive and reuse the existing database dump for full backups.
