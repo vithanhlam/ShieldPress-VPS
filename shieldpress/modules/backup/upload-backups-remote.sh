@@ -35,10 +35,11 @@ for d in "$DOMAINS_ROOT"/*/; do
     done
 done
 STANDALONE_DB_DIR="$BASE_DIR/backup/standalone-db"
-if [ -d "$STANDALONE_DB_DIR" ]; then
-    for file in "$STANDALONE_DB_DIR"/*; do [ -f "$file" ] && TOTAL_FILES=$((TOTAL_FILES + 1)); done
-fi
-PG_BACKUP_ROOT="/home/backup-all/laravel-postgresql"
+for directory in "$STANDALONE_DB_DIR" "$BACKUP_GLOBAL_DIR/standalone-db"; do
+    [ -d "$directory" ] || continue
+    for file in "$directory"/*; do [ -f "$file" ] && TOTAL_FILES=$((TOTAL_FILES + 1)); done
+done
+PG_BACKUP_ROOT="$BACKUP_GLOBAL_DIR/laravel-postgresql"
 for db_dir in "$PG_BACKUP_ROOT"/*/; do
     [ -d "$db_dir" ] || continue
     for file in "$db_dir"/*.sql.gz; do [ -f "$file" ] && TOTAL_FILES=$((TOTAL_FILES + 1)); done
@@ -66,19 +67,20 @@ done
 # Standalone database dumps created when a MariaDB/PostgreSQL database is not
 # linked to a domain. They use a stable remote scope instead of the last domain.
 DOMAIN="standalone"
-if [ -d "$STANDALONE_DB_DIR" ]; then
-    for file in "$STANDALONE_DB_DIR"/*; do
+for directory in "$STANDALONE_DB_DIR" "$BACKUP_GLOBAL_DIR/standalone-db"; do
+    [ -d "$directory" ] || continue
+    for file in "$directory"/*; do
         [ -f "$file" ] || continue
         COUNT=$((COUNT + 1))
         REMOTE_UPLOAD_INDEX="$COUNT"
         REMOTE_UPLOAD_TOTAL="$TOTAL_FILES"
         remote_upload_backup "$file" "db"
     done
-fi
+done
 
-# PostgreSQL Manager backups are stored centrally rather than below a domain.
+# Include legacy and standalone PostgreSQL Manager backups.
 # Use the database name as the remote scope so multiple databases stay isolated.
-PG_BACKUP_ROOT="/home/backup-all/laravel-postgresql"
+PG_BACKUP_ROOT="$BACKUP_GLOBAL_DIR/laravel-postgresql"
 for db_dir in "$PG_BACKUP_ROOT"/*/; do
     [ -d "$db_dir" ] || continue
     DOMAIN=$(basename "$db_dir")

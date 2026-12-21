@@ -1,3 +1,11 @@
+## v1.3.159 — 2026-12-21 — Application cache and log maintenance, website database backups, and Meilisearch setup
+
+- Keep the Meilisearch submenu open after successful actions, cancellations, and errors. Display website connection settings immediately after creating a key, distinguish search and CRM synchronization keys, and add a connection guide with local service health and saved-key status.
+- Standardize the MariaDB and PostgreSQL manual backup menus as **Backup Database**, including confirmation and backup file details. Resolve linked databases to `/home/domains/<website>/backup/db/`; standalone databases use `/home/backup-all/`. Existing PostgreSQL schedules resolve the website path automatically on their next run, and legacy PostgreSQL backups remain listed. Keep the shared runner for Laravel and PostgreSQL Manager and include the new backup locations in remote uploads.
+- Add **Clean Application Cache** and **Clean Application Logs** to Disk Manager with a preview, confirmation, and progress feedback. Install an idempotent ten-minute cleanup schedule automatically on fresh installations and upgrades; warn at 85% disk usage and reclaim stale cache at 90% and 95% on the affected filesystem. Cover npm, pnpm, Yarn, Composer, Next.js, and Laravel caches while protecting application dependencies, build output, sessions, databases, and backups. Serialize cleanup with managed Node.js and Laravel builds.
+- Rotate oversized PM2 and Laravel logs at 50 MiB on healthy filesystems, 20 MiB at 90% usage, and 10 MiB at 95%. Compress stable log snapshots before truncating the active file; retain up to seven managed archives per log and expire old archives after 14 days (seven days under critical pressure). Check ShieldPress and Nginx logrotate rules every ten minutes with a 50 MiB size threshold.
+- Add isolated regression coverage for cleanup thresholds, protected paths, link handling, log rotation and recovery, repeated scheduling, website backup directories, and Meilisearch menu navigation. Update the administration guide and menu reference.
+
 ## v1.3.158 — 2026-12-11 — Serve renewed TLS certificates through Nginx
 
 - Repair managed vhosts that still serve copied certificates after Certbot renews them. Reconnect the certificate and key to the matching Certbot lineage so a reload picks up renewals.

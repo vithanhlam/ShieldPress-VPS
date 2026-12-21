@@ -1195,6 +1195,11 @@ apply_all_patches(){
     patch_ssh_login_history || ssl_status=$?
     patch_syslog_rotation || ssl_status=$?
 
+    if ! bash "$BASE_DIR/modules/disk/install-cleanup.sh"; then
+        fail "Application cleanup schedule remains pending"
+        ssl_status=1
+    fi
+
     # Add new patch calls here ↑
 
     echo ""

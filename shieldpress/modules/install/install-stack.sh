@@ -1089,6 +1089,9 @@ ok "Firewall configured (SSH port: $SSH_PORT)"
 ensure_shieldpress_dirs 2>/dev/null || true
 install_logrotate_config 2>/dev/null || true
 ok "Logrotate configured (ShieldPress logs: 14 days, domain nginx logs: 30 days)"
+if ! bash "$BASE_DIR/modules/disk/install-cleanup.sh"; then
+    warn "Application cleanup setup pending; retry from Migration Patches."
+fi
 
 # ------------------------------------------------
 # FINAL CHECK

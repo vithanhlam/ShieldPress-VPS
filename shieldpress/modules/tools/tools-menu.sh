@@ -715,7 +715,7 @@ while true; do
     case $opt in
         1)  edit_db ;;
         2)  view_logs ;;
-        3)  bash "$BASE_DIR/modules/tools/meilisearch.sh" ;;
+        3)  bash "$BASE_DIR/modules/tools/meilisearch.sh"; continue ;;
         4)  bash "$BASE_DIR/modules/tools/auto-reload-db.sh" ;;
         5)  status ;;
         6)  versions ;;

@@ -7,7 +7,7 @@ source "$BASE_DIR/core/ui.sh"
 
 while true; do
     clear
-    sp_header "MariaDB Manager" "Create, import, manage"
+    sp_header "MariaDB Manager" "Create, import, backup"
     sp_menu_grid \
         "1|Create Database + User|green" \
         "11|Create User for Existing DB|green" \
@@ -21,7 +21,7 @@ while true; do
         "7|Optimize Tables|green" \
         "8|Open Adminer|magenta" \
         "9|Set DB to Website|cyan" \
-        "10|Export Database|cyan" \
+        "10|Backup Database|green" \
         "14|Version & Security Updates|cyan" \
         "0|Back|white"
     sp_prompt choice

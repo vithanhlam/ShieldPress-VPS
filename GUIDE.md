@@ -374,16 +374,36 @@ production mail use.
 
 SFTP Manager creates isolated domain accounts, resets passwords and controls
 account state. Tools provides configuration editors, reloads, logs, Meilisearch,
-service monitors and database exports. Disk Manager shows storage usage and
+service monitors and database backups. Disk Manager shows storage usage and
 large files; RAM Manager controls swap/ZRAM-related operations.
+Database Manager saves MariaDB and PostgreSQL backups for linked websites in
+`/home/domains/<website>/backup/db/`. Standalone databases use `/home/backup-all/`.
+Existing PostgreSQL schedules resolve the website directory on their next run.
+
+Disk Manager → Clean Application Cache previews reclaimable files by website and
+asks for confirmation before cleaning. Automatic cleanup checks storage every
+10 minutes, warns at 85%, removes cache files older than seven days at 90%, and
+removes cache files older than one day and rotated logs older than seven days
+at 95%. Application logs are checked every ten minutes even on healthy disks.
+PM2 and Laravel logs rotate at 50 MiB, 20 MiB at 90% usage, and 10 MiB at 95%.
+The rotation keeps compressed archives for up to 14 days (seven days at 95%)
+and at most seven managed archives per log. The Disk Manager's Clean Application
+Logs option previews and runs log maintenance separately. ShieldPress and Nginx
+logs also rotate at 50 MiB through logrotate. The application cleanup skips
+active builds and package operations. Laravel file-cache entries
+are removed only when expired; active build output, dependencies, sessions,
+queues, databases, and website backups remain available. Alerts use the existing
+Telegram notification settings.
 
 In Tools → Meilisearch, use **Create Search Key** for search-only access or
-**Create Key** for server-side product synchronization. Both keys are
+**Create CRM Sync Key** for server-side product synchronization. Both keys are
 restricted to the selected domain's product index. CRM keys can search, read and
 create that index, add/delete documents, read/update settings and read tasks.
 They cannot manage API keys or delete indexes.
 
-For an existing domain, choose **Create Key**, then **Show CRM Sync Key**.
+For an existing domain, choose **Create CRM Sync Key**, then copy the displayed connection settings or reopen **Show CRM Sync Key**.
+Use **Website Connection Guide** to check local service health and saved key status.
+Each operation returns to the Meilisearch submenu after you press Enter.
 Copy `MEILI_CRM_KEY` into the CRM's Meilisearch API key field and use the displayed
 endpoint and index. Test the connection and run product synchronization in the
 CRM. The key is saved separately from `MEILI_KEY`; existing search keys remain

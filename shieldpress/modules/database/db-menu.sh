@@ -32,7 +32,7 @@ while true; do
         "2|PostgreSQL Manager|blue" \
         "3|Optimize MariaDB|green" \
         "4|DB Configuration|yellow" \
-        "5|Export MariaDB|cyan" \
+        "5|Backup MariaDB|green" \
         "0|Back|white"
     sp_prompt choice
 

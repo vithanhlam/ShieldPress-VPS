@@ -238,11 +238,11 @@ Notes:
 
 | # | Option | Use it to |
 |---|--------|-----------|
-| 1 | MariaDB Manager | Create/list/delete databases and users, change passwords, import/export SQL, optimize tables, open Adminer, set the DB for a website, network/port settings, test connection, version updates |
+| 1 | MariaDB Manager | Create/list/delete databases and users, change passwords, import SQL, back up databases, optimize tables, open Adminer, set the DB for a website, network/port settings, test connection, version updates |
 | 2 | PostgreSQL Manager | Install PostgreSQL, create/list/inspect/delete databases and users, import SQL, backups and schedules, streaming replication, version updates |
 | 3 | Optimize MariaDB | Tune MariaDB for available RAM |
 | 4 | DB Configuration | Edit database configuration |
-| 5 | Export MariaDB | Export a database |
+| 5 | Backup MariaDB | Back up a MariaDB database |
 
 ## 5. System
 
@@ -321,7 +321,9 @@ File, 5) Remove Swap File, 6) Tune Swappiness, 7) RAM Auto Optimizer.
 ### 19) Disk Manager
 
 1) Disk Usage Overview, 2) Top Files (Single Domain), 3) Top Files (All Domains),
-4) Backup Storage Size.
+4) Backup Storage Size, 5) Clean Application Cache (preview and clean stale
+Node.js, Next.js, Laravel caches and rotated logs), 6) Clean Application Logs
+(preview, rotate oversized logs and remove old archives).
 
 ### 20) SFTP Manager
 

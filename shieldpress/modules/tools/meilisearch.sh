@@ -96,9 +96,9 @@ select_domain(){
     done
     ((${#dirs[@]})) || fail "No configured domains found."
     echo " 0) Back"
-    read -r -p "Select domain: " choice
+    read -r -p "Select domain: " choice || return 1
     case "${choice}" in 0|"") return 1 ;; esac
-    [[ "$choice" =~ ^[0-9]+$ ]] && ((choice >= 1 && choice <= ${#dirs[@]})) || fail "Invalid selection."
+    [[ "$choice" =~ ^[1-9][0-9]*$ ]] && ((choice >= 1 && choice <= ${#dirs[@]})) || fail "Invalid selection."
     DOMAIN_PATH="${dirs[$((choice-1))]}"
     DOMAIN_NAME="${names[$((choice-1))]}"
     DOMAIN_ENV="$DOMAIN_PATH/config/domain.env"
@@ -130,10 +130,12 @@ manage_key(){
         suffix="-crm"
         actions='"search","indexes.get","indexes.create","documents.add","documents.delete","settings.get","settings.update","tasks.get"'
     fi
-    select_domain
-    master=$(read_master_key)
-    [[ -n "$master" ]] || fail "No master key found in $MEILI_CONFIG."
-    curl -fsS "$MEILI_URL/health" >/dev/null || fail "Meilisearch is not responding at $MEILI_URL."
+    select_domain || return 0
+    if [[ "$action" != show ]]; then
+        master=$(read_master_key) || fail "Install Meilisearch first using option 1."
+        [[ -n "$master" ]] || fail "No master key found in $MEILI_CONFIG."
+        curl -fsS --max-time 10 "$MEILI_URL/health" >/dev/null || fail "Meilisearch is not responding at $MEILI_URL."
+    fi
     case "$action" in
         create)
             if grep -q "^${KEY_PREFIX}_UID=" "$DOMAIN_ENV"; then
@@ -155,12 +157,13 @@ manage_key(){
                     && ok "Previous key revoked" || warn "Previous key could not be revoked; revoke it from the menu."
             fi
             ok "$label key created and saved to $DOMAIN_ENV (expires $expires_at)"
+            show_connection "$label" "$value" "$expires_at"
             ;;
         show)
             value=$(sed -n "s/^${KEY_PREFIX}=//p" "$DOMAIN_ENV" | head -n1)
             [[ -n "$value" ]] || fail "No $label key saved for $DOMAIN_NAME."
             expires_at=$(sed -n "s/^${KEY_PREFIX}_EXPIRES_AT=//p" "$DOMAIN_ENV" | head -n1)
-            printf '\nDomain: %s\nEndpoint: %s\nIndex: %s\nKey: %s\nExpires: %s\n' "$DOMAIN_NAME" "$MEILI_URL" "$DOMAIN_INDEX" "$value" "${expires_at:-unknown}"
+            show_connection "$label" "$value" "${expires_at:-unknown}"
             ;;
         revoke)
             uid=$(sed -n "s/^${KEY_PREFIX}_UID=//p" "$DOMAIN_ENV" | head -n1)
@@ -174,37 +177,81 @@ manage_key(){
             ok "$label key revoked and removed from domain.env."
             ;;
     esac
-    echo
-    echo "Connect your app with MEILI_HOST, MEILI_INDEX, and $KEY_PREFIX from domain.env."
-    echo "Search-only keys cannot sync products. Keep CRM sync keys in server-side configuration only."
-    echo "The endpoint is localhost-only; connect through the app on this server or a private tunnel."
 }
 
-if declare -F sp_header >/dev/null; then
-    sp_header "Meilisearch" "Install and domain keys"
-    sp_menu_grid \
-        "1|Install / Update|blue" \
-        "2|Create Search Key|green" \
-        "3|Show Search Key|yellow" \
-        "4|Revoke Search Key|red" \
-        "5|Create Key|green" \
-        "6|Show CRM Sync Key|yellow" \
-        "7|Revoke CRM Sync Key|red" \
-        "0|Back|white"
-    sp_prompt choice
-else
-    printf '\nMeilisearch — Install and domain keys\n'
-    printf '  [1] Install / Update\n  [2] Create Search Key\n  [3] Show Search Key\n  [4] Revoke Search Key\n  [5] Create Key\n  [6] Show CRM Sync Key\n  [7] Revoke CRM Sync Key\n  [0] Back\n'
-    read -r -p "Select option: " choice
-fi
-case "$choice" in
-    1) install_meili ;;
-    2) manage_key create ;;
-    3) manage_key show ;;
-    4) manage_key revoke ;;
-    5) manage_key create crm ;;
-    6) manage_key show crm ;;
-    7) manage_key revoke crm ;;
-    0) exit 0 ;;
-    *) fail "Invalid selection." ;;
-esac
+show_connection(){
+    printf '\nWebsite connection settings for %s\n' "$DOMAIN_NAME"
+    printf '  Host / URL: %s\n  Index UID:  %s\n  API key (%s): %s\n  Expires: %s\n' "$MEILI_URL" "$DOMAIN_INDEX" "$1" "$2" "$3"
+    printf '\nCopy these values into your website or CRM search settings.\n'
+    printf '  MEILI_HOST=%s\n  MEILI_INDEX=%s\n  %s=%s\n' "$MEILI_URL" "$DOMAIN_INDEX" "$KEY_PREFIX" "$2"
+    echo 'Save the settings, test the connection in your application, then run product sync with a CRM key.'
+    echo 'The application backend must run on this server or use a private connection.'
+    echo 'Browser and remote clients cannot reach this localhost URL. Use your website backend for searches.'
+    echo 'Keep CRM sync keys on the backend only.'
+}
+
+connection_help(){
+    select_domain || return 0
+    printf '\nWebsite: %s\nHost: %s\nIndex: %s\n' "$DOMAIN_NAME" "$MEILI_URL" "$DOMAIN_INDEX"
+    if curl -fsS --max-time 5 "$MEILI_URL/health" >/dev/null 2>&1; then
+        ok 'Meilisearch is responding locally.'
+    else
+        warn 'Meilisearch is unavailable. Use option 1 to install or check the service.'
+    fi
+    echo '1. Create a CRM Sync Key (option 5) for importing and updating products.'
+    echo '2. Create a Search Key (option 2) for read-only searches.'
+    echo '3. Show the corresponding key (option 3 or 6) and copy the connection settings.'
+    echo '4. Configure your application backend, test its connection, and synchronize products.'
+    echo 'Your application needs a Meilisearch integration. Keys alone do not install one.'
+    echo 'For remote websites, arrange a private connection to this server first.'
+    echo 'For browser searches, use an endpoint on your website backend.'
+    for prefix in MEILI_KEY MEILI_CRM_KEY; do
+        if grep -q "^${prefix}=." "$DOMAIN_ENV"; then
+            printf '  %s: Saved\n' "$prefix"
+        else
+            printf '  %s: Not created\n' "$prefix"
+        fi
+    done
+}
+
+while true; do
+    if [[ -t 1 ]]; then clear || true; fi
+    if declare -F sp_header >/dev/null; then
+        sp_header "Meilisearch" "Website integration"
+        sp_menu_grid \
+            "1|Install / Update|blue" \
+            "2|Create Search Key|green" \
+            "3|Show Search Key|yellow" \
+            "4|Revoke Search Key|red" \
+            "5|Create CRM Sync Key|green" \
+            "6|Show CRM Sync Key|yellow" \
+            "7|Revoke CRM Sync Key|red" \
+            "8|Website Connection Guide|cyan" \
+            "0|Back|white"
+        sp_prompt choice || break
+    else
+        printf '\nMeilisearch — Website integration\n'
+        printf '  [1] Install / Update\n  [2] Create Search Key\n  [3] Show Search Key\n  [4] Revoke Search Key\n  [5] Create CRM Sync Key\n  [6] Show CRM Sync Key\n  [7] Revoke CRM Sync Key\n  [8] Website Connection Guide\n  [0] Back\n'
+        read -r -p "Select option: " choice || break
+    fi
+    # Isolate each operation so a failure returns to this menu.
+    set +e
+    (
+        set -e
+        case "$choice" in
+            1) install_meili ;;
+            2) manage_key create ;;
+            3) manage_key show ;;
+            4) manage_key revoke ;;
+            5) manage_key create crm ;;
+            6) manage_key show crm ;;
+            7) manage_key revoke crm ;;
+            8) connection_help ;;
+            0) exit 0 ;;
+            *) fail "Invalid selection." ;;
+        esac
+    )
+    set -e
+    [[ "$choice" == 0 ]] && break
+    read -r -p "Press Enter to return to Meilisearch..." _ || break
+done

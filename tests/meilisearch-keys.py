@@ -9,7 +9,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 source = (ROOT / 'shieldpress/modules/tools/meilisearch.sh').read_text()
-source = source.split('if declare -F sp_header')[0]
+source = source.split('while true; do')[0]
 source = source.replace('[[ $EUID -eq 0 ]] || fail "Run with sudo/root."', '')
 source = source.replace('[[ -f "$UI_FILE" ]] && source "$UI_FILE"', ':')
 
@@ -82,6 +82,23 @@ manage_key "$TEST_ACTION" "$TEST_PURPOSE"
     assert 'MEILI_CRM_KEY=value-crm-repeat\n' in domain.read_text()
     assert 'MEILI_HOST=' in domain.read_text() and 'MEILI_INDEX=' in domain.read_text()
     assert 'APP_TYPE=php\n' in domain.read_text()
+
+    menu = (ROOT / 'shieldpress/modules/tools/meilisearch.sh').read_text()
+    menu = menu.replace('[[ $EUID -eq 0 ]] || fail "Run with sudo/root."', '')
+    menu = menu.replace('[[ -f "$UI_FILE" ]] && source "$UI_FILE"', ':')
+    menu = menu.replace('DOMAINS_ROOT="/home/domains"', 'DOMAINS_ROOT="$TEST_DOMAINS"')
+    menu = menu.replace('MEILI_CONFIG="/etc/meilisearch.toml"', 'MEILI_CONFIG="$TEST_CONFIG"')
+    config_dir = base / 'example.test' / 'config'
+    config_dir.mkdir(parents=True)
+    (config_dir / 'domain.env').write_text('DOMAIN=example.test\n')
+    script.write_text(menu)
+    result = subprocess.run(['bash', str(script)], input='2\n0\n\n3\n1\n\n2\n1\n\n0\n',
+                            text=True, capture_output=True, env={**os.environ,
+                            'TEST_DOMAINS': str(base), 'TEST_CONFIG': str(base / 'missing.toml')})
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.count('Website Connection Guide') == 4, result.stdout
+    assert 'No Search-only key saved' in result.stderr
+    assert 'Install Meilisearch first' in result.stderr
 
 spec = importlib.util.spec_from_file_location('domain_security', ROOT / 'shieldpress/core/domain-security.py')
 module = importlib.util.module_from_spec(spec)

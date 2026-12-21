@@ -502,14 +502,31 @@ pg_backup_db(){
         return 1
     fi
 
+    sp_header "Backup Database" "PostgreSQL"
     select_pg_database || return
     ensure_pg_backup_script || return 1
-    BACKUP_FILE=$(pg_manual_backup) || {
+    local confirm start_time backup_file size duration output_dir
+    output_dir=$(database_backup_dir pgsql "$DB_NAME" "$PG_BACKUP_DIR/$DB_NAME") || return 1
+    echo ""
+    echo "Database : $DB_NAME"
+    echo "Output   : $output_dir/"
+    read -r -p "Confirm backup? [Y/n]: " confirm || return 0
+    [[ "${confirm:-Y}" =~ ^[Yy]$ ]] || { echo "Cancelled."; return 0; }
+
+    echo "Creating backup..."
+    start_time=$(date +%s)
+    backup_file=$(pg_manual_backup) || {
         fail "Backup failed"
         return 1
     }
-
-    ok "Backup created: $BACKUP_FILE"
+    size=$(du -h "$backup_file" | awk '{print $1}')
+    duration=$(($(date +%s) - start_time))
+    echo ""
+    ok "Database Backup Completed Successfully"
+    echo "  Database : $DB_NAME"
+    echo "  File     : $backup_file"
+    echo "  Size     : $size"
+    echo "  Duration : ${duration}s"
 }
 
 pg_auto_backup(){
@@ -634,7 +651,7 @@ pg_list_backups(){
     echo ""
     echo "PostgreSQL Backups:"
     echo "--------------------------------"
-    find "$PG_BACKUP_DIR" -type f -name "*.sql.gz" 2>/dev/null | sort
+    list_postgresql_backup_files | sort
 }
 
 # =============================================

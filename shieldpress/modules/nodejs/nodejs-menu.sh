@@ -1286,7 +1286,7 @@ deploy_node_app(){
         command -v flock >/dev/null 2>&1 || { fail "flock is required for deploy"; exit 1; }
         mkdir -p /run/lock || exit 1
         exec 9>/run/lock/shieldpress-node-deploy.lock || exit 1
-        flock -n 9 || { fail "Another Node.js deployment is running"; exit 1; }
+        flock -n 9 || { fail "Application deployment or cache cleanup is running. Retry shortly."; exit 1; }
         deploy_node_app_locked
     )
 }

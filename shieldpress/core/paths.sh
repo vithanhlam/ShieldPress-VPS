@@ -47,6 +47,44 @@ domain_backup_dir(){
     echo "$DOMAINS_ROOT/$1/backup"
 }
 
+# Resolve the database's current website using literal domain settings.
+# Standalone databases use the caller's global backup directory.
+database_backup_dir(){
+    local engine="$1" database="$2" fallback="$3" env name connection target=""
+    for env in "$DOMAINS_ROOT"/*/config/domain.env; do
+        [ -f "$env" ] || continue
+        name=$(sed -n 's/^DB_NAME=//p' "$env" | head -n1)
+        [ "$name" = "$database" ] || continue
+        connection=$(sed -n 's/^DB_CONNECTION=//p' "$env" | head -n1)
+        case "$engine:${connection:-mysql}" in
+            mysql:mysql|mysql:mariadb|pgsql:pgsql|pgsql:postgres|pgsql:postgresql) ;;
+            *) continue ;;
+        esac
+        if [ -n "$target" ]; then
+            echo "Database $database is linked to multiple websites. Use Backup Manager to select a domain." >&2
+            return 1
+        fi
+        target="${env%/config/domain.env}/backup/db"
+    done
+    printf '%s\n' "${target:-$fallback}"
+}
+
+# Include existing central PostgreSQL backups and current website backups.
+list_postgresql_backup_files(){
+    local env name connection directory
+    find "$BACKUP_GLOBAL_DIR/laravel-postgresql" -type f -name '*.sql.gz' 2>/dev/null
+    for env in "$DOMAINS_ROOT"/*/config/domain.env; do
+        [ -f "$env" ] || continue
+        connection=$(sed -n 's/^DB_CONNECTION=//p' "$env" | head -n1)
+        case "$connection" in pgsql|postgres|postgresql) ;; *) continue ;; esac
+        name=$(sed -n 's/^DB_NAME=//p' "$env" | head -n1)
+        [ -n "$name" ] || continue
+        directory="${env%/config/domain.env}/backup/db"
+        find "$directory" -maxdepth 1 -type f -name "${name}_*.sql.gz" 2>/dev/null
+    done
+    return 0
+}
+
 # Usage: global_backup_dir "example_com" → /home/backup-all/example_com
 global_backup_dir(){
     echo "$BACKUP_GLOBAL_DIR/$1"
@@ -77,12 +115,12 @@ ensure_shieldpress_dirs(){
 # nên an toàn khi gọi nhiều lần.
 # =====================================================
 install_logrotate_config(){
-    cat > /etc/logrotate.d/shieldpress << EOF
+    cat > "${SP_LOGROTATE_SHIELDPRESS:-/etc/logrotate.d/shieldpress}" << EOF
 $LOG_DIR/*.log $LOG_DIR_PHP_SLOW/*.log $LOG_DIR_MALWARE/*.log {
     daily
+    maxsize 50M
     rotate 14
     compress
-    delaycompress
     missingok
     notifempty
     copytruncate
@@ -90,13 +128,14 @@ $LOG_DIR/*.log $LOG_DIR_PHP_SLOW/*.log $LOG_DIR_MALWARE/*.log {
 
 /var/log/nginx/domains/*/*.log {
     daily
+    maxsize 50M
     rotate 30
     compress
-    delaycompress
     missingok
     notifempty
     copytruncate
     dateext
+    dateformat -%Y%m%d-%H%M%S
 }
 EOF
 }

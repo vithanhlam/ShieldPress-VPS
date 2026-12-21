@@ -11,10 +11,12 @@ with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     for d in ('bin', 'core', 'data/laravel-databases', 'logs', 'backups'):
         (root / d).mkdir(parents=True)
-    (root / 'core/paths.sh').write_text(f'''DATA_DIR_LARAVEL_DB='{root}/data/laravel-databases'
+    (root / 'core/paths.sh').write_text(f'''BASE_DIR='{root}'
+DATA_DIR='{root}/data'
 LOG_DIR='{root}/logs'
 BACKUP_GLOBAL_DIR='{root}/backups'
-''')
+DOMAINS_ROOT='{root}/domains'
+''' + (ROOT / 'core/paths.sh').read_text())
     (root / 'data/laravel-databases/demo.env').touch()
     mock = root / 'bin/runuser'
     mock.write_text('#!/bin/bash\nsleep "${DUMP_DELAY:-0}"\nprintf "partial or complete SQL\\n"\nexit "${DUMP_EXIT:-0}"\n')
@@ -39,7 +41,7 @@ BACKUP_GLOBAL_DIR='{root}/backups'
     subprocess.run(['gzip', '-t', good.stdout.strip()], check=True)
     # Real terminal: animate one line, reserve stdout for the path, and stop
     # before returning. Repeated source upgrades reuse advisory timing safely.
-    timing = dest / '.dump-duration'
+    timing = dest / '.demo.pg-dump-duration'
     assert timing.read_text().strip().isdigit()
     timing.write_text('1\n')
     master, slave = pty.openpty()
@@ -65,6 +67,31 @@ BACKUP_GLOBAL_DIR='{root}/backups'
                             env={**os.environ, 'DUMP_EXIT': '1'}, capture_output=True)
     assert failed.returncode != 0 and timing.read_text() == saved
     assert not list(dest.glob('.partial.*'))
+    # Existing cron invocations automatically resolve the website after update.
+    config = root / 'domains/example.test/config'
+    config.mkdir(parents=True)
+    env_file = config / 'domain.env'
+    env_file.write_text('DOMAIN=example.test\nDB_NAME=demo\nDB_CONNECTION=pgsql\n')
+    website_backup = config.parent / 'backup/db'
+    linked = subprocess.run([str(runner), 'demo', '1', '--progress', '--local-only'],
+                            capture_output=True, text=True)
+    assert linked.returncode == 0, linked.stderr
+    assert Path(linked.stdout.strip()).parent == website_backup
+    assert Path(linked.stdout.strip()).is_file()
+    assert list(dest.glob('*.sql.gz')), 'Legacy backup must remain available'
+    again = subprocess.run([str(runner), 'demo', '1'], capture_output=True, text=True)
+    assert again.returncode == 0 and Path(again.stdout.strip()).parent == website_backup
+    listing = subprocess.check_output(['bash', '-c', 'source "$1"; list_postgresql_backup_files',
+                                       '_', str(root / 'core/paths.sh')], text=True)
+    assert str(website_backup) in listing and str(dest) in listing
+    env_file.write_text('DOMAIN=example.test\nDB_NAME=demo\nDB_CONNECTION=mysql\n')
+    maria_directory = subprocess.check_output(['bash', '-c', 'source "$1"; database_backup_dir mysql demo /fallback',
+                                               '_', str(root / 'core/paths.sh')], text=True)
+    assert maria_directory.strip() == str(website_backup)
+    pg_directory = subprocess.check_output(['bash', '-c', 'source "$1"; database_backup_dir pgsql demo /fallback',
+                                            '_', str(root / 'core/paths.sh')], text=True)
+    assert pg_directory.strip() == '/fallback'
+
     # Execute only the updater's staging preservation block in a sandbox fixture.
     oldroot, newroot = root / 'old', root / 'new'
     (oldroot / 'config/config').mkdir(parents=True)

@@ -28,39 +28,7 @@ fail(){ echo -e "${RED}[FAIL]${RESET} $1"; }
 pause(){ echo ""; read -p "Press Enter..."; }
 
 ensure_pg_backup_script(){
-    cat > "$LARAVEL_PG_BACKUP_SCRIPT" <<EOF
-#!/bin/bash
-set -e
-set -o pipefail
-
-DB_NAME="\$1"
-BASE_DIR="/opt/shieldpress"
-DB_META="/var/shieldpress/data/laravel-databases/\${DB_NAME}.env"
-BACKUP_DIR="$LARAVEL_BACKUP_DIR/\${DB_NAME}"
-
-[ -n "\$DB_NAME" ] || { echo "Usage: laravel-pg-backup <db_name>"; exit 1; }
-[ -f "\$DB_META" ] || { echo "Database metadata not found: \$DB_META"; exit 1; }
-
-mkdir -p "\$BACKUP_DIR"
-BACKUP_FILE="\$BACKUP_DIR/\${DB_NAME}_\$(date '+%Y%m%d_%H%M%S').sql.gz"
-
-if ! cd /tmp || ! runuser -u postgres -- pg_dump "\$DB_NAME" | gzip > "\$BACKUP_FILE"; then
-    echo "pg_dump failed for database: \$DB_NAME" >&2
-    rm -f "\$BACKUP_FILE"
-    exit 1
-fi
-
-if [ ! -s "\$BACKUP_FILE" ]; then
-    echo "Backup file is empty, removing: \$BACKUP_FILE" >&2
-    rm -f "\$BACKUP_FILE"
-    exit 1
-fi
-
-chmod 600 "\$BACKUP_FILE"
-
-find "\$BACKUP_DIR" -type f -name "\${DB_NAME}_*.sql.gz" -mtime +14 -delete
-echo "\$BACKUP_FILE"
-EOF
+    [ -f "$LARAVEL_PG_BACKUP_SCRIPT" ] || { fail "PostgreSQL backup runner missing"; return 1; }
     chmod +x "$LARAVEL_PG_BACKUP_SCRIPT"
 }
 
@@ -438,7 +406,7 @@ change_pg_database_password(){
 
 backup_pg_database(){
     select_pg_database || return
-    ensure_pg_backup_script
+    ensure_pg_backup_script || return 1
     BACKUP_FILE=$("$LARAVEL_PG_BACKUP_SCRIPT" "$DB_NAME") || {
         fail "Backup failed"
         return 1
@@ -460,7 +428,7 @@ configure_pg_auto_backup(){
     HOUR="${BACKUP_TIME%%:*}"
     MINUTE="${BACKUP_TIME##*:}"
     CRON_TAG="SHIELDPRESS_LARAVEL_PG_BACKUP_${DB_NAME}"
-    ensure_pg_backup_script
+    ensure_pg_backup_script || return 1
     CRON_CMD="$MINUTE $HOUR * * * $LARAVEL_PG_BACKUP_SCRIPT '$DB_NAME' >/dev/null 2>&1 # $CRON_TAG"
 
     (crontab -l 2>/dev/null | grep -v "$CRON_TAG"; echo "$CRON_CMD") | crontab -
@@ -471,7 +439,7 @@ list_pg_backups(){
     echo ""
     echo "Laravel PostgreSQL Backups:"
     echo "--------------------------------"
-    find "$LARAVEL_BACKUP_DIR" -type f -name "*.sql.gz" 2>/dev/null | sort
+    list_postgresql_backup_files | sort
 }
 
 import_pg_database(){
@@ -500,7 +468,7 @@ import_pg_database(){
     BACKUP_CONFIRM="${BACKUP_CONFIRM:-y}"
     if [[ "$BACKUP_CONFIRM" =~ ^[Yy]$ ]]; then
         echo "Creating backup..."
-        ensure_pg_backup_script
+        ensure_pg_backup_script || return 1
         BACKUP_FILE=$("$LARAVEL_PG_BACKUP_SCRIPT" "$DB_NAME") || {
             fail "Backup failed"
             return 1
@@ -635,6 +603,14 @@ run_laravel_command(){
     # (chạy bằng user domain) mất quyền ghi.
     chown -R "$CLEAN_DOMAIN:$CLEAN_DOMAIN" "$DOMAIN_PATH/public_html" 2>/dev/null
 }
+
+# Serialize managed build/cache mutations with the application cleanup worker.
+run_laravel_deploy_task() (
+    mkdir -p /run/lock || exit 1
+    exec 9>/run/lock/shieldpress-node-deploy.lock || exit 1
+    flock -n 9 || { fail "Application deployment or cache cleanup is running. Retry shortly."; exit 1; }
+    "$@"
+)
 
 install_laravel_components(){
     select_laravel_domain || return
@@ -1309,13 +1285,13 @@ while true; do
         4) laravel_backup_menu ;;
         5) laravel_redis_menu ;;
         6) laravel_supervisor_menu ;;
-        7) install_laravel_components ;;
-        8) npm_run_build ;;
-        9) deploy_laravel_production ;;
+        7) run_laravel_deploy_task install_laravel_components ;;
+        8) run_laravel_deploy_task npm_run_build ;;
+        9) run_laravel_deploy_task deploy_laravel_production ;;
         10) edit_laravel_env ;;
         11) run_laravel_command storage ;;
-        12) run_laravel_command clear ;;
-        13) run_laravel_command optimize ;;
+        12) run_laravel_deploy_task run_laravel_command clear ;;
+        13) run_laravel_deploy_task run_laravel_command optimize ;;
         14) run_laravel_command queue-restart ;;
         15) run_laravel_command schedule ;;
         16) laravel_logs ;;

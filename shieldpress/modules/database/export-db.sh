@@ -7,10 +7,9 @@ source "$BASE_DIR/modules/helpers/custom.sh"
 source "$BASE_DIR/modules/backup/_backup_helper.sh"
 
 DATA_FILE="$DATA_DIR/databases.list"
-EXPORT_DIR="$DATA_DIR/exports"
+EXPORT_DIR="$BACKUP_GLOBAL_DIR/standalone-db"
 LOG_FILE="$LOG_DIR/database.log"
 
-mkdir -p "$EXPORT_DIR"
 mkdir -p "$LOG_DIR"
 
 get_field(){
@@ -45,7 +44,7 @@ format_duration(){
 }
 
 clear
-sp_header 'Export Database'
+sp_header "Backup Database" "MariaDB"
 
 if [ ! -s "$DATA_FILE" ]; then
     echo "No database data file found: $DATA_FILE"
@@ -86,13 +85,12 @@ if [ "$idx" -eq 1 ]; then
     exit 1
 fi
 
-read -p "Enter database number or name to export: " DB_NAME
+echo "  0) Back"
+read -r -p "Select database number or name: " DB_NAME || exit 0
 DB_NAME=$(echo "$DB_NAME" | tr -d '[:space:]')
 
-if [ -z "$DB_NAME" ]; then
-    echo "Database name cannot be empty."
-    pause
-    exit 1
+if [[ -z "$DB_NAME" || "$DB_NAME" == 0 ]]; then
+    exit 0
 fi
 
 # Accept the number shown in the table as well as the database name.
@@ -101,7 +99,7 @@ if [[ "$DB_NAME" =~ ^[0-9]+$ ]] && [ -n "${DB_INDEX_MAP[$DB_NAME]}" ]; then
 fi
 
 if [[ "$DB_NAME" =~ ^(mysql|sys|information_schema|performance_schema)$ ]]; then
-    echo "System database cannot be exported from this tool."
+    echo "System database cannot be backed up from this tool."
     pause
     exit 1
 fi
@@ -126,6 +124,7 @@ DB_SIZE_MB="${DB_SIZE_MB:-0}"
 DB_SIZE_BYTES=${DB_SIZE_MB%.*}
 DB_SIZE_BYTES=$((DB_SIZE_BYTES * 1024 * 1024))
 DATE=$(date +%Y%m%d_%H%M%S)
+EXPORT_DIR=$(database_backup_dir mysql "$DB_NAME" "$EXPORT_DIR") || { pause; exit 1; }
 OUT_FILE="$EXPORT_DIR/${DB_NAME}_${DATE}.sql.gz"
 
 echo ""
@@ -134,7 +133,7 @@ echo "User     : ${DB_USER:-root/default}"
 echo "Size     : ${DB_SIZE_MB} MB"
 echo "Output   : $OUT_FILE"
 echo ""
-read -p "Confirm export? [Y/n]: " CONFIRM
+read -r -p "Confirm backup? [Y/n]: " CONFIRM || exit 0
 CONFIRM="${CONFIRM:-Y}"
 
 if [[ ! "$CONFIRM" =~ ^[Yy]$ ]]; then
@@ -144,7 +143,9 @@ if [[ ! "$CONFIRM" =~ ^[Yy]$ ]]; then
 fi
 
 echo ""
-echo "Exporting..."
+umask 077
+mkdir -p "$EXPORT_DIR" || { echo "Cannot create backup directory: $EXPORT_DIR"; pause; exit 1; }
+echo "Creating backup..."
 START_TIME=$(date +%s)
 
 DB_CONNECTION="mysql"
@@ -158,8 +159,8 @@ fi
 if [ "$STATUS" -ne 0 ]; then
     rm -f "$OUT_FILE"
     echo ""
-    echo "Export failed."
-    echo "$(date '+%Y-%m-%d %H:%M:%S') - Export failed: $DB_NAME" >> "$LOG_FILE"
+    echo "Backup failed."
+    echo "$(date '+%Y-%m-%d %H:%M:%S') - Backup failed: $DB_NAME" >> "$LOG_FILE"
     pause
     exit 1
 fi
@@ -170,7 +171,7 @@ SIZE=$(du -h "$OUT_FILE" | awk '{print $1}')
 
 echo ""
 echo "========================================"
-echo " Database Exported Successfully"
+echo " Database Backup Completed Successfully"
 echo "----------------------------------------"
 echo " Database : $DB_NAME"
 echo " File     : $OUT_FILE"
@@ -178,6 +179,6 @@ echo " Size     : $SIZE"
 echo " Duration : $DURATION_FMT"
 echo "========================================"
 
-echo "$(date '+%Y-%m-%d %H:%M:%S') - Exported DB: $DB_NAME - File: $OUT_FILE - Duration $DURATION_FMT" >> "$LOG_FILE"
+echo "$(date '+%Y-%m-%d %H:%M:%S') - Backed up DB: $DB_NAME - File: $OUT_FILE - Duration $DURATION_FMT" >> "$LOG_FILE"
 
 pause

@@ -28,15 +28,15 @@ DB_META="$DATA_DIR_LARAVEL_DB/${DB_NAME}.env"
 # Metadata is optional for physical replicas: pg_dump runs as postgres and can
 # back up any database visible in pg_database. Tracked databases still retain
 # their normal metadata-backed behavior in PostgreSQL Manager.
-BACKUP_DIR="$BACKUP_GLOBAL_DIR/laravel-postgresql/$DB_NAME"
+BACKUP_DIR=$(database_backup_dir pgsql "$DB_NAME" "$BACKUP_GLOBAL_DIR/laravel-postgresql/$DB_NAME") || exit 1
 mkdir -p "$BACKUP_DIR"
-exec 9>"$BACKUP_DIR/.backup.lock"
+exec 9>"$BACKUP_DIR/.${DB_NAME}.pg-backup.lock"
 flock -n 9 || { echo "Backup already running: $DB_NAME" >&2; exit 1; }
 BACKUP_FILE="$BACKUP_DIR/${DB_NAME}_$(date '+%Y%m%d_%H%M%S').sql.gz"
 PARTIAL=$(mktemp "$BACKUP_DIR/.partial.XXXXXX")
 PROGRESS_PID=""
 # Source replacement upgrades existing manual and cron callers automatically.
-TIMING_FILE="$BACKUP_DIR/.dump-duration"
+TIMING_FILE="$BACKUP_DIR/.${DB_NAME}.pg-dump-duration"
 DUMP_STARTED=$SECONDS
 stop_progress(){
     if [ -n "$PROGRESS_PID" ]; then
@@ -114,12 +114,17 @@ if timing_tmp=$(mktemp "$BACKUP_DIR/.timing.XXXXXX"); then
     fi
 fi
 # Delete old completed backups only after a successful dump.
-mapfile -t backups < <(find "$BACKUP_DIR" -maxdepth 1 -type f -name "${DB_NAME}_*.sql.gz" -printf '%f\n' | sort -r)
+mapfile -t backups < <(find "$BACKUP_DIR" -maxdepth 1 -type f -name "${DB_NAME}_[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]_[0-9][0-9][0-9][0-9][0-9][0-9].sql.gz" -printf '%f\n' | sort -r)
 for ((i=KEEP; i<${#backups[@]}; i++)); do
     rm -f -- "$BACKUP_DIR/${backups[i]}"
 done
 if [ "${4:-}" != "--local-only" ] && [ -f "$BASE_DIR/modules/backup/_backup_helper.sh" ]; then
     DOMAIN="$DB_NAME"
+    if [[ "$BACKUP_DIR" == "$DOMAINS_ROOT"/*/backup/db ]]; then
+        domain_env="${BACKUP_DIR%/backup/db}/config/domain.env"
+        DOMAIN=$(sed -n 's/^DOMAIN=//p' "$domain_env" | head -n1)
+        DOMAIN="${DOMAIN:-$DB_NAME}"
+    fi
     # Legacy helpers were written without nounset/errexit; isolate their options.
     if [ "$INTERACTIVE_PROGRESS" -eq 1 ]; then
         # stdout is reserved for the backup path. Send rclone's real transfer
