@@ -891,8 +891,7 @@ view_ip_block_history(){
     echo ""
     echo -e "  ${BOLD}Recent Events (last 20):${RESET}"
     echo "  ─────────────────────────────────────"
-    printf "  ${DIM}%-20s %-12s %-18s %-12s %s${RESET}\n" "Date" "Action" "IP" "Source" "Reason"
-    echo "  ─────────────────────────────────────"
+    sp_table_header 19:Date 11:Action 15:IP 11:Source 0:Reason
     tail -20 "$IP_HISTORY_FILE" | tac | while IFS='|' read DATE ACTION IP REASON SOURCE; do
         DATE=$(echo "$DATE" | xargs)
         ACTION=$(echo "$ACTION" | xargs)
@@ -907,8 +906,9 @@ view_ip_block_history(){
             UNBLOCKED) COLOR="$YELLOW" ;;
         esac
 
-        printf "  %-20s ${COLOR}%-12s${RESET} %-18s %-12s %s\n" "$DATE" "$ACTION" "$IP" "$SOURCE" "$REASON"
+        sp_table_row "$DATE" "${COLOR}$ACTION${RESET}" "$IP" "$SOURCE" "$REASON"
     done
+    sp_table_footer
 
     echo "======================================"
 }
@@ -1536,27 +1536,26 @@ _do_auto_block(){
     EXISTING_RULES=$(firewall-cmd --zone="$ZONE" --list-rich-rules 2>/dev/null)
 
     echo ""
-    printf "  %-8s %-8s %-18s %s\n" "TOTAL" "4xx" "IP" "ACTION"
-    echo "  ─────────────────────────────────────────────"
+    sp_table_header 8:Total 8:4xx 18:IP 0:Action
 
     while read -r HITS BAD IP; do
         [ -z "$IP" ] && continue
 
         # Skip protected IPs (SSH, private, Cloudflare, Google...)
         if is_protected_ip "$IP"; then
-            printf "  %-8s %-8s %-18s ${GREEN}skip (protected)${RESET}\n" "$HITS" "$BAD" "$IP"
+            sp_table_row "$HITS" "$BAD" "$IP" "${GREEN}skip (protected)${RESET}"
             SKIPPED_COUNT=$((SKIPPED_COUNT + 1))
             continue
         fi
 
         # Skip already blocked
         if echo "$EXISTING_RULES" | grep -q "\"$IP\""; then
-            printf "  %-8s %-8s %-18s ${DIM}already blocked${RESET}\n" "$HITS" "$BAD" "$IP"
+            sp_table_row "$HITS" "$BAD" "$IP" "${DIM}already blocked${RESET}"
             ALREADY_COUNT=$((ALREADY_COUNT + 1))
             continue
         fi
 
-        printf "  %-8s %-8s %-18s ${RED}→ BLOCK${RESET}\n" "$HITS" "$BAD" "$IP"
+        sp_table_row "$HITS" "$BAD" "$IP" "${RED}→ BLOCK${RESET}"
 
         if [ "$BAN_HOURS" -eq 0 ] 2>/dev/null; then
             # Block vĩnh viễn — chỉ dùng khi người dùng chọn thủ công
@@ -1574,6 +1573,7 @@ _do_auto_block(){
 
         BLOCKED_COUNT=$((BLOCKED_COUNT + 1))
     done <<< "$ABUSIVE_IPS"
+    sp_table_footer
 
     # Reload chỉ cần thiết cho --permanent
     if [ "$BAN_HOURS" -eq 0 ] && [ "$BLOCKED_COUNT" -gt 0 ] 2>/dev/null; then

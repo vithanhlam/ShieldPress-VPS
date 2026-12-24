@@ -1,6 +1,29 @@
 #!/bin/bash
 
 # Keep the command in the foreground so prompts, output and exit status survive.
+sp_progress_line(){
+    local frames='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏' index="$1" label="$2" detail="$3"
+    local width=${COLUMNS:-78}
+    [[ $width =~ ^[0-9]+$ ]] || width=78
+    local available=$((width - ${#detail} - 8))
+    if (( available < 8 )); then
+        printf '\r\033[K%.*s' "$((width - 1))" "$detail"
+        return
+    fi
+    printf '\r\033[K\033[36m│ %s\033[0m %-*.*s \033[33m%s\033[36m │\033[0m' \
+        "${frames:index%10:1}" "$available" "$available" "$label" "$detail"
+}
+
+sp_progress_result(){
+    if [[ ! -t 1 ]]; then
+        echo "[PROGRESS] $1: finished in ${2}s (exit $3)."
+    elif (( $3 == 0 )); then
+        printf '\033[32m✔ Done\033[0m  %s · %ss\n' "$1" "$2"
+    else
+        printf '\033[31m✖ Failed\033[0m  %s · %ss · exit %s\n' "$1" "$2" "$3"
+    fi
+}
+
 run_with_progress() (
     local label="$1" history="$2"
     shift 2
@@ -21,7 +44,7 @@ run_with_progress() (
     trap '[ -z "$monitor" ] || { kill "$monitor" 2>/dev/null || true; wait "$monitor" 2>/dev/null || true; }' EXIT
     (
         trap 'exit 0' TERM INT HUP
-        local frames='|/-\' index=0 tick=0 text
+        local index=0 tick=0 text
         while true; do
             sleep 1 &
             local sleeper=$!
@@ -37,7 +60,7 @@ run_with_progress() (
                 text="${elapsed}s elapsed, ETA not available yet"
             fi
             if [ "$interactive" -eq 1 ]; then
-                printf '\r\033[K[%s] %s: %s' "${frames:index++%4:1}" "$label" "$text"
+                sp_progress_line "$((index++))" "$label" "$text"
             elif [ $((tick % 10)) -eq 0 ]; then
                 echo "[PROGRESS] $label: running, $text."
             fi
@@ -50,7 +73,7 @@ run_with_progress() (
     monitor=""
     elapsed=$((SECONDS - started))
     [ "$interactive" -eq 0 ] || printf '\r\033[K'
-    echo "[PROGRESS] $label: finished in ${elapsed}s (exit $status)."
+    sp_progress_result "$label" "$elapsed" "$status"
     # Timing is advisory. Failure to save must never fail a deployment.
     if [ "$status" -eq 0 ] && [ -d "$(dirname "$history")" ]; then
         timing_file=$(mktemp "${history}.XXXXXX" 2>/dev/null) || return "$status"
@@ -79,15 +102,15 @@ run_with_loading() (
     echo "[PROGRESS] $label: estimated duration ~${estimate}s ($basis)."
     trap '[ -z "$monitor" ] || { kill "$monitor" 2>/dev/null || true; wait "$monitor" 2>/dev/null || true; }' EXIT
     (
-        local frames='|/-\' index=0 remaining
+        local index=0 remaining
         trap 'exit 0' TERM INT HUP
         while true; do
             remaining=$((estimate - (SECONDS - started)))
             if [ -t 1 ]; then
                 if [ "$remaining" -gt 0 ]; then
-                    printf '\r\033[K[%s] %s — ETA ~%ss' "${frames:index++%4:1}" "$label" "$remaining"
+                    sp_progress_line "$((index++))" "$label" "ETA ~${remaining}s"
                 else
-                    printf '\r\033[K[%s] %s — taking longer than estimated; still running' "${frames:index++%4:1}" "$label"
+                    sp_progress_line "$((index++))" "$label" "Over estimate · still running"
                 fi
             fi
             sleep 0.2 &
@@ -102,7 +125,7 @@ run_with_loading() (
     wait "$monitor" 2>/dev/null || true
     monitor=""
     [ ! -t 1 ] || printf '\r\033[K'
-    echo "[PROGRESS] $label: finished (exit $status)."
+    sp_progress_result "$label" "$((SECONDS - started))" "$status"
     if [ "$status" -eq 0 ]; then
         local elapsed=$((SECONDS - started)) timing_file
         if timing_file=$(mktemp "${history}.XXXXXX" 2>/dev/null); then

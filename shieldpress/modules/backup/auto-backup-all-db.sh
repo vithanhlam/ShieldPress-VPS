@@ -75,15 +75,14 @@ add_database(){
         status='Scheduled; no local file'
         NO_LOCAL+=("$INDEX")
     fi
-    printf '%2d) %-7s %-32s %-28s %s\n' "$INDEX" "$engine" "$db" "$label" "$status"
+    sp_table_row "$INDEX" "$engine" "$db" "$label" "$status"
 }
 
 clear
 sp_header 'Auto Backup All Databases (Separate Schedules)'
 echo "Each database gets its own backup script, cron schedule and retention."
 echo ""
-echo " #  ENGINE  DATABASE                         TARGET                       STATUS"
-echo "------------------------------------------------------------"
+sp_table_header 4:No 7:Engine 21:Database 0:Target 16:Status
 
 if command -v mysql >/dev/null 2>&1; then
     while IFS= read -r db; do
@@ -98,6 +97,7 @@ if command -v psql >/dev/null 2>&1 && id postgres >/dev/null 2>&1; then
     done < <(runuser -u postgres -- psql -tAc "SELECT datname FROM pg_database WHERE datistemplate=false" 2>/dev/null)
 fi
 
+sp_table_footer
 if [ "$INDEX" -eq 0 ]; then
     echo "No MariaDB or PostgreSQL databases found."
     pause

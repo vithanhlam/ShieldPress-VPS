@@ -14,14 +14,20 @@ def consume(domains, helper):
         fd = signal = None
         try:
             fd = os.open(home / 'tmp', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-            signal = os.open('.purge-cache', os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=fd)
+            # Claim before purging so a new request survives the current run.
+            pending = '.purge-cache.pending'
+            try:
+                os.replace('.purge-cache', pending, src_dir_fd=fd, dst_dir_fd=fd)
+            except FileNotFoundError:
+                pass
+            signal = os.open(pending, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW, dir_fd=fd)
             info = os.fstat(signal)
             if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_size > 128:
                 continue
             content = os.read(signal, 129).decode('ascii').strip()
             if content == home.name:
                 subprocess.run([str(helper), home.name], check=True)
-                os.unlink('.purge-cache', dir_fd=fd)
+                os.unlink(pending, dir_fd=fd)
         except (OSError, ValueError, subprocess.CalledProcessError):
             continue
         finally:

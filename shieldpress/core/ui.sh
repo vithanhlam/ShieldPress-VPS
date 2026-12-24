@@ -11,53 +11,190 @@ SP_BOLD="${SP_BOLD:-\e[1m}"
 SP_DIM="${SP_DIM:-\e[2m}"
 SP_RESET="${SP_RESET:-\e[0m}"
 
-sp_hr(){
-    echo -e "${SP_CYAN}+----------------------------------------------------------------------------+${SP_RESET}"
+sp_width(){
+    width=${COLUMNS:-78}
+    [[ $width =~ ^[0-9]+$ ]] || width=78
+    (( width > 78 )) && width=78
+    (( width < 20 )) && width=20
+    return 0
 }
 
-sp_header(){
-    local title="$1"
-    local subtitle="${2:-ShieldPress VPS}"
-    sp_hr
-    if [ "${#title}" -le 42 ] && [ "${#subtitle}" -le 31 ]; then
-        printf "${SP_CYAN}|${SP_RESET} ${SP_BOLD}${SP_WHITE}%-42s${SP_RESET} ${SP_DIM}%-31s${SP_RESET} ${SP_CYAN}|${SP_RESET}\n" "$title" "$subtitle"
-    else
-        local line
+sp_border(){
+    local width fill
+    sp_width
+    printf -v fill '%*s' "$((width - 2))" ''
+    printf "${SP_CYAN}%s%s%s${SP_RESET}\n" "$1" "${fill// /─}" "$2"
+}
+
+sp_hr(){ sp_border '╰' '╯'; }
+
+sp_row(){
+    local text="$1" visible="$1" width padding
+    local escape=$'\033''\[[0-9;]*m'
+    sp_width
+    while [[ $visible =~ $escape ]]; do
+        visible=${visible/"${BASH_REMATCH[0]}"/}
+    done
+    padding=$((width - 2 - ${#visible}))
+    if (( padding < 0 )); then
         while IFS= read -r line; do
-            printf "${SP_CYAN}|${SP_RESET} %-74s ${SP_CYAN}|${SP_RESET}\n" "$line"
-        done < <(printf '%s\n%s\n' "$title" "$subtitle" | fold -s -w 74)
+            sp_row "$line"
+        done < <(printf '%s\n' "$visible" | fold -s -w "$((width - 2))")
+        return
+    fi
+    printf "${SP_CYAN}│${SP_RESET}%s%*s${SP_CYAN}│${SP_RESET}\n" "$text" "$padding" ''
+}
+
+sp_panel(){
+    local line
+    sp_border '╭' '╮'
+    while IFS= read -r line; do
+        if [[ $line == *"├"*"┤"* ]]; then
+            printf "%s\n" "$line"
+        else
+            sp_row "$line"
+        fi
+    done
+    sp_hr
+}
+
+# A zero-width column takes the remaining space. Long cells continue on the
+# next line, while narrow terminals show one labelled field per line.
+sp_table_header(){
+    local width spec index=0 remaining flexible=0
+    sp_width
+    remaining=$((width - 4))
+    SP_TABLE_LABELS=()
+    SP_TABLE_WIDTHS=()
+    for spec in "$@"; do
+        SP_TABLE_LABELS+=("${spec#*:}")
+        SP_TABLE_WIDTHS+=("${spec%%:*}")
+        if [[ ${spec%%:*} == 0 ]]; then
+            flexible=$index
+        fi
+        remaining=$((remaining - ${spec%%:*} - 1))
+        ((index+=1))
+    done
+    SP_TABLE_WIDTHS[flexible]=$((remaining + 1))
+    SP_TABLE_STACKED=0
+    SP_TABLE_ROWS=0
+    sp_border '╭' '╮'
+    if (( remaining < 11 )); then
+        SP_TABLE_STACKED=1
+        return
+    fi
+    sp_table_row "${SP_TABLE_LABELS[@]}"
+    sp_border '├' '┤'
+}
+
+sp_table_row(){
+    local -a values=() colors=()
+    local index=0 value color line part size offset=0 more=1
+    local style='^(\\e|\\033|'"$'\033'"')\[([0-9;]+)m(.*)(\\e|\\033|'"$'\033'"')\[0m$'
+    for value in "$@"; do
+        color=""
+        if [[ $value =~ $style ]]; then
+            printf -v color '\033[%sm' "${BASH_REMATCH[2]}"
+            value=${BASH_REMATCH[3]}
+        fi
+        value=${value//[[:cntrl:]]/ }
+        values+=("${value:--}")
+        colors+=("$color")
+    done
+    if (( SP_TABLE_STACKED )); then
+        if (( SP_TABLE_ROWS )); then sp_border '├' '┤'; fi
+        for index in "${!values[@]}"; do
+            sp_row " ${SP_TABLE_LABELS[index]}  ${colors[index]}${values[index]}"$'\033[0m'
+        done
+    else
+        while (( more )); do
+            line=" "
+            more=0
+            for index in "${!values[@]}"; do
+                size=${SP_TABLE_WIDTHS[index]}
+                part=${values[index]:offset*size:size}
+                if (( ${#values[index]} > (offset + 1) * size )); then more=1; fi
+                printf -v value '%*s' "$((size - ${#part}))" ''
+                if [[ -n ${colors[index]} ]]; then
+                    line+="${colors[index]}$part"$'\033[0m'
+                else
+                    line+="$part"
+                fi
+                line+="$value "
+            done
+            if (( !SP_TABLE_ROWS )); then
+                printf -v line "${SP_BOLD}${SP_CYAN}%s${SP_RESET}" "$line"
+            fi
+            sp_row "$line"
+            ((offset+=1))
+        done
+    fi
+    ((SP_TABLE_ROWS+=1))
+}
+
+sp_table_footer(){ sp_hr; }
+
+sp_header(){
+    local title="$1" subtitle="${2:-ShieldPress VPS}" line width
+    sp_width
+    sp_border '╭' '╮'
+    if [[ $width == 78 && ${#title} -le 42 && ${#subtitle} -le 31 ]]; then
+        printf -v line " ${SP_BOLD}${SP_WHITE}%-42s${SP_RESET} ${SP_DIM}%-31s${SP_RESET}" "$title" "$subtitle"
+        sp_row "$line"
+    else
+        sp_row " $title"
+        sp_row " $subtitle"
     fi
     sp_hr
 }
 
 sp_section(){
-    printf "${SP_CYAN}|${SP_RESET} ${SP_BOLD}%-74s${SP_RESET} ${SP_CYAN}|${SP_RESET}\n" "$1"
-}
-
-sp_color(){
-    case "$1" in
-        red|danger) echo "$SP_RED" ;;
-        yellow|warn) echo "$SP_YELLOW" ;;
-        green|ok) echo "$SP_GREEN" ;;
-        blue) echo "$SP_BLUE" ;;
-        magenta) echo "$SP_MAGENTA" ;;
-        cyan) echo "$SP_CYAN" ;;
-        white) echo "$SP_WHITE" ;;
-        *) echo "$SP_CYAN" ;;
-    esac
+    sp_row "$(printf " ${SP_BOLD}%s${SP_RESET}" "$1")"
 }
 
 sp_button(){
-    local num="$1"
-    local label="$2"
+    local num="$1" label="$2" color
+    if [[ ${4:-} != append ]]; then
+        local button
+    fi
     local color_name="${3:-cyan}"
-    local color
-    color=$(sp_color "$color_name")
-    printf "${color}[%2s]${SP_RESET} %-29s" "$num" "$label"
+    case "$color_name" in
+        red|danger) color="$SP_RED" ;;
+        yellow|warn) color="$SP_YELLOW" ;;
+        green|ok) color="$SP_GREEN" ;;
+        blue) color="$SP_BLUE" ;;
+        magenta) color="$SP_MAGENTA" ;;
+        cyan) color="$SP_CYAN" ;;
+        white) color="$SP_WHITE" ;;
+        *) color="$SP_CYAN" ;;
+    esac
+    printf -v button "${color}[%2s]${SP_RESET} %-29s" "$num" "$label"
+    if [[ ${4:-} != append ]]; then
+        printf '%s' "$button"
+    fi
+}
+
+# Record menu selections only. Never include command arguments, form input,
+# credentials or log search terms. Use a root-only file outside web-owned logs.
+sp_audit_selection(){
+    local menu="$1" option="$2" action="$3" actor="${SUDO_USER:-${USER:-root}}"
+    [[ $EUID == 0 && $option =~ ^[1-9][0-9]?$ ]] || return 0
+    [[ ! -f ${ETC_DIR:-/etc/shieldpress}/root-activity.disabled ]] || return 0
+    [[ $menu =~ ^[a-zA-Z0-9._-]+$ && $actor =~ ^[a-zA-Z0-9._-]+$ ]] || return 0
+    [[ $action =~ ^[a-zA-Z0-9[:space:].,/_+-]+$ ]] || action="Menu selection"
+    local record="user=$actor menu=$menu option=$option selected=${action:0:80}"
+    local audit_file=/var/log/shieldpress-menu.log
+    if [[ ! -L $audit_file && ( ! -e $audit_file || ( -f $audit_file && -O $audit_file ) ) ]]; then
+        (umask 077
+         printf '%(%Y-%m-%d %H:%M:%S%z)T %s\n' -1 "$record" >> "$audit_file"
+        ) 2>/dev/null || sp_warn "Unable to save menu activity."
+    fi
+    logger -p authpriv.info -t shieldpress-menu -- "$record" 2>/dev/null || true
 }
 
 sp_menu_grid(){
-    local item num label color rest i=0 columns=2 width="${COLUMNS:-78}"
+    declare -gA SP_MENU_ACTIONS=()
+    local item num label color rest button row="" i=0 columns=2 width="${COLUMNS:-78}"
     [[ "$width" =~ ^[0-9]+$ ]] || width=78
     [ "$width" -ge 78 ] || columns=1
     for item in "$@"; do
@@ -65,30 +202,52 @@ sp_menu_grid(){
         label="${rest%%|*}"
         [ "${#label}" -le 29 ] || columns=1
     done
+    sp_border '╭' '╮'
     for item in "$@"; do
         num="${item%%|*}"
         rest="${item#*|}"
         label="${rest%%|*}"
         color="${rest##*|}"
         [ "$color" = "$label" ] && color="cyan"
-        [ $((i % columns)) -eq 0 ] && printf "  "
-        sp_button "$num" "$label" "$color"
-        if [ $((i % columns)) -eq $((columns - 1)) ]; then
-            echo ""
+        if [[ $num == 0 ]]; then
+            [[ -z $row ]] || sp_row " $row"
+            row=""
+            printf -v button " ${SP_BOLD}${SP_YELLOW}[ 0]${SP_RESET} %s" "$label"
+            sp_row "$button"
+            continue
         fi
+        if [[ $num =~ ^[1-9][0-9]?$ ]]; then SP_MENU_ACTIONS[$num]=$label; fi
+        sp_button "$num" "$label" "$color" append
+        row+="$button"
         i=$((i + 1))
+        if (( i % columns == 0 )); then
+            sp_row " $row"
+            row=""
+        fi
     done
-    [ $((i % columns)) -ne 0 ] && echo ""
+    [[ -z $row ]] || sp_row " $row"
     sp_hr
 }
 
 sp_prompt(){
-    read -r -p "Select: " "$1"
+    local sp_selection
+    while true; do
+        printf "${SP_CYAN}›${SP_RESET} Select: " >&2
+        IFS= read -r sp_selection || sp_selection=0
+        sp_selection="${sp_selection#"${sp_selection%%[![:space:]]*}"}"
+        sp_selection="${sp_selection%"${sp_selection##*[![:space:]]}"}"
+        [[ -n $sp_selection || ${2:-} == allow-empty ]] && break
+    done
+    printf -v "$1" '%s' "$sp_selection"
+    if [[ ${BASH_SOURCE[1]##*/} != view-logs.sh && $sp_selection =~ ^[1-9][0-9]?$ && -n ${SP_MENU_ACTIONS[$sp_selection]:-} ]]; then
+        sp_audit_selection "${BASH_SOURCE[1]##*/}" "$sp_selection" "${SP_MENU_ACTIONS[$sp_selection]}"
+    fi
+    unset SP_MENU_ACTIONS
 }
 
 sp_invalid(){
     echo -e "${SP_RED}[FAIL]${SP_RESET} Invalid option"
-    sleep 0.2
+
 }
 
 # =====================================================
@@ -129,15 +288,16 @@ sp_pick(){
         sp_warn "Nothing to select."
         return 1
     fi
-    sp_title "$title"
+    sp_border "╭" "╮"
+    sp_section "$title"
     for item in "$@"; do
-        printf "  ${SP_CYAN}[%2d]${SP_RESET} %s\n" "$i" "$item"
+        sp_row "$(printf " ${SP_CYAN}[%2d]${SP_RESET} %s" "$i" "$item")"
         i=$((i + 1))
     done
-    printf "  ${SP_DIM}[ 0] Back${SP_RESET}\n"
-    sp_rule
+    sp_row "$(printf " ${SP_YELLOW}[ 0]${SP_RESET} Back")"
+    sp_hr
     while true; do
-        read -r -p "Select [0-$n]: " choice || return 1
+        sp_prompt choice allow-empty
         case "$choice" in
             0|"") return 1 ;;
         esac

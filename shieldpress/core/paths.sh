@@ -114,7 +114,38 @@ ensure_shieldpress_dirs(){
 # thủ công (Monitor > Log Rotate) - ghi đè cùng 1 nội dung
 # nên an toàn khi gọi nhiều lần.
 # =====================================================
+sp_activity_limit_mb(){
+    local limit=10
+    if [[ -f $ETC_DIR/activity-limit-mb ]]; then
+        read -r limit < "$ETC_DIR/activity-limit-mb" || limit=10
+    fi
+    [[ $limit =~ ^([1-9]|[1-9][0-9]|100)$ ]] || limit=10
+    printf '%s' "$limit"
+}
+
+install_menu_audit_rotation(){
+    local limit rotation_file="${SP_MENU_AUDIT_ROTATION:-/etc/logrotate.d/shieldpress-menu}"
+    limit=$(sp_activity_limit_mb)
+    cat > "$rotation_file" <<EOF
+/var/log/shieldpress-menu.log {
+    daily
+    maxsize ${limit}M
+    rotate 7
+    compress
+    missingok
+    notifempty
+    create 0600 root root
+}
+EOF
+    if [[ $rotation_file == /etc/logrotate.d/shieldpress-menu ]] && command -v logrotate >/dev/null; then
+        printf '*/10 * * * * root %s /etc/logrotate.d/shieldpress-menu\n' "$(command -v logrotate)" \
+            > /etc/cron.d/shieldpress-menu-rotation || return 1
+        chmod 644 /etc/cron.d/shieldpress-menu-rotation || return 1
+    fi
+}
+
 install_logrotate_config(){
+    if [[ -z ${SP_LOGROTATE_SHIELDPRESS:-} ]]; then install_menu_audit_rotation || return 1; fi
     cat > "${SP_LOGROTATE_SHIELDPRESS:-/etc/logrotate.d/shieldpress}" << EOF
 $LOG_DIR/*.log $LOG_DIR_PHP_SLOW/*.log $LOG_DIR_MALWARE/*.log {
     daily

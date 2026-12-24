@@ -12,8 +12,7 @@ RESET="\033[0m"
 
 clear
 sp_header 'SSL Status Overview'
-printf "%-28s %-12s %-10s %-10s\n" "Domain" "Provider" "Status" "Days Left"
-echo "------------------------------------------------------------"
+sp_table_header 0:Domain 14:Provider 13:Status 10:"Days Left"
 
 for d in "$DOMAINS_ROOT"/*/; do
     [ -d "$d" ] || continue
@@ -93,10 +92,10 @@ for d in "$DOMAINS_ROOT"/*/; do
         STATUS="${RED}cert missing${RESET}"
     fi
 
-    printf "%-28s %-12s %-20b %-10s\n" "$DOMAIN" "$PROVIDER_LABEL" "$STATUS" "$DAYS_LEFT"
+    sp_table_row "$DOMAIN" "$PROVIDER_LABEL" "$STATUS" "$DAYS_LEFT"
 done
 
-echo "------------------------------------------------------------"
+sp_table_footer
 echo ""
 
 # Certbot auto-renew (dùng cho Let's Encrypt và ZeroSSL)

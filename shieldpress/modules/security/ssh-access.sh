@@ -145,14 +145,14 @@ sa_list(){
         [ "$pw" = "yes" ] && info "Logins currently rely on passwords. Create a key from this menu before disabling passwords."
         return 0
     fi
-    printf "  ${BOLD}%-9s %-10s %-8s %-8s %-9s %s${RESET}\n" ID USER TYPE STATE "LAST USE" "COMMENT / FLAGS"
+    sp_table_header 9:ID 10:User 11:Type 8:State 10:"Last use" 0:"Comment / Flags"
     local id user file n state type bits fp opts comment flags last
     while IFS=$'\t' read -r id user file n state type bits fp opts comment; do
         flags=$(sa_flags "$user" "$state" "$type" "$bits" "$fp" "$opts")
         last=$(sa_last_use "$fp"); last="${last%% from*}"
-        printf "  %-9s %-10s %-8s %-8s %-9s %s${YELLOW}%s${RESET}\n" \
-            "$id" "$user" "${type}${bits:+/$bits}" "$state" "${last:0:10}" "$comment  " "$flags"
+        sp_table_row "$id" "$user" "${type}${bits:+/$bits}" "$state" "${last:0:10}" "$comment  $flags"
     done <<< "$rows"
+    sp_table_footer
     echo ""
     info "Flags: ROOT-UNRESTRICTED = no from= limit, WEAK = RSA<3072/DSA, NOT-IN-BASELINE = unknown to Intrusion Guard."
 }
@@ -315,6 +315,9 @@ sa_epoch(){ date -d "$1" +%s 2>/dev/null; }
 
 sa_collect(){
     sa_init
+    local lock_fd
+    exec {lock_fd}>"$SA_DIR/collect.lock" || return 1
+    flock -x "$lock_fd" || return 1
     touch "$SA_LOGINS" "$SA_CMDS"; chmod 600 "$SA_LOGINS" "$SA_CMDS"
     command -v journalctl >/dev/null 2>&1 || { fail "journalctl not available"; return 1; }
     local first=0 line ts epoch user ip port method fp tmp
@@ -325,6 +328,7 @@ sa_collect(){
         ts="${line%% *}"; epoch=$(sa_epoch "$ts"); [ -n "$epoch" ] || continue
         if [[ "$line" =~ Accepted\ ([a-z-]+(/[a-z]+)?)\ for\ ([^\ ]+)\ from\ ([0-9a-fA-F:.]+)\ port\ ([0-9]+) ]]; then
             method="${BASH_REMATCH[1]}"; user="${BASH_REMATCH[3]}"; ip="${BASH_REMATCH[4]}"; port="${BASH_REMATCH[5]}"
+            [[ $user != root || ! -f $ETC_DIR/root-activity.disabled ]] || continue
             fp=""; [[ "$line" =~ (SHA256:[A-Za-z0-9+/=]+) ]] && fp="${BASH_REMATCH[1]}"
             printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$epoch" "$ts" "$user" "$ip" "$port" "$method" "${fp:--}" "journal" >> "$SA_LOGINS"
         fi
@@ -336,6 +340,7 @@ sa_collect(){
             printf "%s\t%s %s %s %s\t%s\t%s\n", $1, $4,$5,$6,$7,$8, $3, $2 }' > "$tmp"
         # awk output: user, "Day Mon dd HH:MM:SS", year, ip, tty
         while IFS=$'\t' read -r user dt year ip tty; do
+            [[ $user != root || ! -f $ETC_DIR/root-activity.disabled ]] || continue
             epoch=$(sa_epoch "$dt $year"); [ -n "$epoch" ] || continue
             # Skip when the journal already recorded this login (within 10 s)
             awk -F'\t' -v u="$user" -v ip="$ip" -v e="$epoch" '$3==u && $4==ip && ($1-e<=10 && e-$1<=10){f=1} END{exit !f}' "$SA_LOGINS" && continue
@@ -348,15 +353,28 @@ sa_collect(){
       | grep ' sp-shell' | while IFS= read -r line; do
         ts="${line%% *}"; epoch=$(sa_epoch "$ts"); [ -n "$epoch" ] || continue
         if [[ "$line" =~ user=([^\ ]+)\ ip=([^\ ]*)\ sid=([0-9]+)\ tty=([^\ ]+)\ pwd=(.*)\ cmd=(.*)$ ]]; then
+            [[ ${BASH_REMATCH[1]} != root || ! -f $ETC_DIR/root-activity.disabled ]] || continue
             printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$epoch" "$ts" "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]:--}" \
                 "${BASH_REMATCH[3]}" "${BASH_REMATCH[4]}" "${BASH_REMATCH[5]//$'\t'/ }" "${BASH_REMATCH[6]//$'\t'/ }" >> "$SA_CMDS"
         fi
     done
     # 4) keep sorted, unique and bounded
     local cutoff=$(( $(date +%s) - SA_RETENTION_DAYS*86400 ))
+    local max_bytes=$(( $(sp_activity_limit_mb) * 1024 * 1024 ))
     for f in "$SA_LOGINS" "$SA_CMDS"; do
-        tmp=$(mktemp); sort -n "$f" | uniq | awk -F'\t' -v c="$cutoff" '$1>=c' > "$tmp"; cat "$tmp" > "$f"; rm -f "$tmp"
+        tmp=$(mktemp "$SA_DIR/.history.XXXXXX") || return 1
+        sort -n "$f" | uniq | awk -F'\t' -v c="$cutoff" '$1>=c' > "$tmp" || return 1
+        if (( $(stat -c %s "$tmp") > max_bytes )); then
+            local trimmed
+            trimmed=$(mktemp "$SA_DIR/.trimmed.XXXXXX") || return 1
+            tail -c "$max_bytes" "$tmp" | sed '1d' > "$trimmed" || return 1
+            mv -f "$trimmed" "$f" || return 1
+            rm -f "$tmp"
+        else
+            mv -f "$tmp" "$f" || return 1
+        fi
     done
+    exec {lock_fd}>&-
 }
 
 sa_history(){   # user|all  limit
@@ -366,7 +384,7 @@ sa_history(){   # user|all  limit
     echo "======================================"
     echo "  LOGIN HISTORY ($user)"
     echo "======================================"
-    printf "  ${BOLD}%-19s %-9s %-16s %-10s %-8s %s${RESET}\n" TIME USER "SOURCE IP" METHOD SOURCE "KEY"
+    sp_table_header 19:Time 9:User 15:"Source IP" 10:Method 8:Source 0:Key
     local keymap; keymap=$(sa_list_tsv | awk -F'\t' '{print $8"\t"$10}')
     awk -F'\t' -v u="$user" '
         { key=$3" "$4; if(!(key in seen)){seen[key]=1; first[NR]=1} }
@@ -375,9 +393,10 @@ sa_history(){   # user|all  limit
         local kc=""
         [ "$fp" = "-" ] && fp=""
         [ -n "$fp" ] && kc=$(awk -F'\t' -v fp="$fp" '$1==fp {print $2; exit}' <<< "$keymap")
-        printf "  %-19s %-9s %-16s %-10s %-8s %s${YELLOW}%s${RESET}\n" "${iso:0:19}" "$usr" "$ip" "$method" "$src" \
-            "${fp:+${fp:0:20}... ${kc:+($kc)}}" "${newip:+  $newip}"
+        sp_table_row "${iso:0:19}" "$usr" "$ip" "$method" "$src" \
+            "${fp:+${fp:0:20}... ${kc:+($kc)}}${newip:+  $newip}"
     done
+    sp_table_footer
     echo ""
     info "NEW-IP = first time this user was seen from that address in the recorded history."
 }
@@ -446,18 +465,28 @@ if [ -n "$BASH_VERSION" ] && [ -n "$SSH_CONNECTION" ] && [[ $- == *i* ]] && comm
     __sp_last=""
     __sp_audit(){
         local n c
+        [[ -f /etc/profile.d/zz-shieldpress-ssh-audit.sh ]] || return 0
         n=$(HISTTIMEFORMAT= builtin history 1 | awk '{print $1}')
         [ -n "$n" ] && [ "$n" != "$__sp_last" ] || return 0
         __sp_last="$n"
-        c=$(HISTTIMEFORMAT= builtin history 1 | sed -E 's/^[[:space:]]*[0-9]+[[:space:]]+//' \
-            | sed -E 's/((--?(password|passwd|pass|token|secret|api[-_]?key)[= ]|-p)[^ ]*)/[REDACTED]/Ig; s/((PASSWORD|PASSWD|PWD|TOKEN|SECRET|KEY)[A-Z_]*=)[^ ]+/\1[REDACTED]/g')
-        logger -t sp-shell -p authpriv.info -- "user=$USER ip=${SSH_CONNECTION%% *} sid=$$ tty=$(tty 2>/dev/null | sed 's|/dev/||') pwd=$PWD cmd=$c"
+        [[ $EUID != 0 || ! -f /etc/shieldpress/root-activity.disabled ]] || return 0
+        c=$(HISTTIMEFORMAT= builtin history 1 | sed -E 's/^[[:space:]]*[0-9]+[[:space:]]+//')
+        # Mask the whole command when a credential may contain spaces or quotes.
+        local sensitive='pass(word|wd)?|token|secret|api[-_]?key|authorization|cookie|private[-_]?key|bearer|sshpass|(^|[[:space:]])-p[^[:space:]]|://[^/[:space:]]+@'
+        if [[ ${c,,} =~ $sensitive ]]; then
+            c='[REDACTED]'
+        fi
+        c=${c//$'\n'/ }
+        c=${c//$'\t'/ }
+        logger -t sp-shell -p authpriv.info -- "user=${USER:-root} ip=${SSH_CONNECTION%% *} sid=$$ tty=$(tty 2>/dev/null | sed 's|/dev/||') pwd=$PWD cmd=$c"
     }
     case ";$PROMPT_COMMAND;" in *";__sp_audit;"*) ;; *) PROMPT_COMMAND="__sp_audit${PROMPT_COMMAND:+;$PROMPT_COMMAND}" ;; esac
 fi
 EOF
-    chmod 644 "$SA_PROFILE"; command -v restorecon >/dev/null 2>&1 && restorecon "$SA_PROFILE" 2>/dev/null
-    sa_history_enabled || sa_enable_history
+    [[ -s $SA_PROFILE ]] || return 1
+    chmod 644 "$SA_PROFILE" || return 1
+    command -v restorecon >/dev/null 2>&1 && restorecon "$SA_PROFILE" 2>/dev/null
+    if [[ ${1:-} != refresh ]]; then sa_history_enabled || sa_enable_history || return 1; fi
     sa_log "command recording enabled"
     ok "Command recording enabled for NEW interactive SSH bash sessions."
     info "Limits: it records typed commands only (not output, scp/sftp or 'ssh host command'), and a user with root"
@@ -556,6 +585,7 @@ main(){
         --enable-history) sa_enable_history ;;
         --disable-history) sa_disable_history ;;
         --enable-activity) sa_enable_activity ;;
+        --refresh-activity) if sa_activity_enabled; then sa_enable_activity refresh; fi ;;
         --disable-activity) sa_disable_activity ;;
         --status) sa_status ;;
         "") sa_menu ;;

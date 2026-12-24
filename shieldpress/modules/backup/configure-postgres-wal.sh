@@ -2,6 +2,7 @@
 set -u
 BASE_DIR="/opt/shieldpress"
 source "$BASE_DIR/core/paths.sh"
+source "$BASE_DIR/core/ui.sh"
 source "$BASE_DIR/modules/backup/_backup_helper.sh"
 WAL_CONFIG="${SP_WAL_CONFIG:-/etc/shieldpress/postgresql-wal.conf}"
 STATUS_DIR="${SP_BACKUP_STATUS_DIR:-/var/log/shieldpress/domain-backup-status}"
@@ -12,7 +13,7 @@ select_pg_database(){
     local i=1 db choice size d env_db dbc
     declare -g -a PG_DATABASES=()
     echo "PostgreSQL databases (select by number):"
-    echo "--------------------------------------------------"
+    sp_table_header 4:No 28:Database 12:Size 0:Domain
     while IFS= read -r db; do
         [ -n "$db" ] || continue
         size=$(runuser -u postgres -- psql -Atqc "SELECT pg_size_pretty(pg_database_size('$db'));" 2>/dev/null)
@@ -26,10 +27,11 @@ select_pg_database(){
                 break
             fi
         done
-        printf "  %2d) %-32s %-10s domain: %s\n" "$i" "$db" "${size:--}" "$linked"
+        sp_table_row "$i" "$db" "${size:--}" "$linked"
         PG_DATABASES[$i]="$db"
         i=$((i+1))
     done < <(runuser -u postgres -- psql -Atqc "SELECT datname FROM pg_database WHERE datistemplate=false AND datallowconn=true AND datname NOT IN ('postgres') ORDER BY datname;" 2>/dev/null)
+    sp_table_footer
     [ "$i" -gt 1 ] || { echo "No PostgreSQL databases found."; return 1; }
     echo "  0) Back"
     echo "--------------------------------------------------"

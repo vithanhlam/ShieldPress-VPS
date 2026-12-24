@@ -407,6 +407,21 @@ EOF
 # v1.3.31 — Cài logrotate cho log nội bộ ShieldPress
 #           (trước bản vá này log phình to vô hạn).
 # --------------------------------------------------
+patch_menu_audit_rotation(){
+    local ID="SP_20261224_MENU_AUDIT_LIMITS"
+    patch_applied "$ID" && return 0
+    if ! install_menu_audit_rotation; then
+        fail "Menu activity log rotation remains pending"
+        return 1
+    fi
+    if ! bash "$BASE_DIR/modules/security/ssh-access.sh" --refresh-activity; then
+        fail "SSH activity hook refresh remains pending"
+        return 1
+    fi
+    patch_mark_done "$ID"
+    ok "Activity log limits and SSH recording controls installed"
+}
+
 patch_1331_install_logrotate(){
     local ID="SP_1331_INSTALL_LOGROTATE"
     local DESC="Install logrotate config for ShieldPress logs"
@@ -749,7 +764,7 @@ EOF
 }
 
 patch_wp_purge_worker(){
-    local ID="SP_20261110_WP_PURGE_WORKER"
+    local ID="SP_20261224_WP_PURGE_WORKER"
     patch_applied "$ID" && return 0
     if ! bash "$BASE_DIR/modules/cache/auto-purge.sh" --repair; then
         fail "WordPress purge worker repair remains pending; retry the update"
@@ -1073,7 +1088,7 @@ patch_kernel_update_fallback(){
 }
 
 patch_shared_runtime_budget(){
-    local ID="SP_20261026_CACHE_ACCESS_LOG_REPAIR"
+    local ID="SP_20261224_PHP_WORKER_BUDGET"
     patch_applied "$ID" && return 0
     info "Applying shared PHP budget and WordPress cache policy (usually under a minute)..."
     python3 "$BASE_DIR/modules/helpers/php-budget.py" --apply || {
@@ -1163,7 +1178,7 @@ apply_all_patches(){
     patch_nginx_worker_limits || ssl_status=$?
     local policy_timing="${DATA_DIR:-/var/shieldpress/data}/runtime-policy-timing"
     # Show the progress line only when the migration still has work to do.
-    if patch_applied "SP_20261026_CACHE_ACCESS_LOG_REPAIR"; then
+    if patch_applied "SP_20261224_PHP_WORKER_BUDGET"; then
         :
     elif install -d -m 700 "$policy_timing"; then
         run_with_loading "Shared runtime policy migration" "$policy_timing/migration" 30 patch_shared_runtime_budget || ssl_status=$?
@@ -1182,6 +1197,7 @@ apply_all_patches(){
     patch_1331_selinux_network_booleans
     patch_1331_retrofit_security_headers
     patch_1331_install_logrotate
+    patch_menu_audit_rotation || ssl_status=$?
     patch_1331_warn_node_root_pm2
     patch_1331_service_resilience
     patch_1331_resize_php_pools || ssl_status=$?
@@ -1249,7 +1265,7 @@ show_patch_status(){
     _status "SP_1331_INSTALL_LOGROTATE"           "v1.3.31 Install logrotate for ShieldPress logs"
     _status "SP_1331_WARN_NODE_ROOT_PM2"          "v1.3.31 Warn about Node.js domains running as root"
     _status "SP_1331_SERVICE_RESILIENCE"          "v1.3.31 Auto-restart MariaDB/PostgreSQL/PHP-FPM after crash"
-    _status "SP_20261026_CACHE_ACCESS_LOG_REPAIR" "Shared PHP budget, WordPress cache and warmup schedules"
+    _status "SP_20261224_PHP_WORKER_BUDGET" "Shared PHP budget, WordPress cache and warmup schedules"
     _status "SP_1331_RESIZE_PHP_POOLS"            "v1.3.31 Resize pm.max_children (prevent RAM overcommit)"
     _status "SP_20260928_BACKUP_JOBS"             "Repair existing database backup schedules"
     _status "SP_20261122_ACME_RENEWAL_REPAIR"     "Repair 403/stale webroot that blocks SSL auto-renew"

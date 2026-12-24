@@ -55,8 +55,7 @@ fi
 declare -A DB_LINES
 declare -A DB_INDEX_MAP
 
-printf "%-4s %-32s %-20s %-10s %s\n" "No" "Database" "User" "Status" "Domain"
-echo "--------------------------------------------------------------------------------"
+sp_table_header 4:No 20:Database 15:User 8:Status 0:Domain
 
 idx=1
 while IFS= read -r line; do
@@ -71,13 +70,13 @@ while IFS= read -r line; do
         STATUS="missing"
     fi
 
-    printf "%-4s %-32s %-20s %-10s %s\n" "$idx" "$DB_NAME" "${DB_USER:-"-"}" "$STATUS" "${DOMAIN:-"-"}"
+    sp_table_row "$idx" "$DB_NAME" "${DB_USER:-"-"}" "$STATUS" "${DOMAIN:-"-"}"
     DB_LINES["$DB_NAME"]="$line"
     DB_INDEX_MAP["$idx"]="$DB_NAME"
     idx=$((idx + 1))
 done < "$DATA_FILE"
 
-echo "--------------------------------------------------------------------------------"
+sp_table_footer
 
 if [ "$idx" -eq 1 ]; then
     echo "No databases found in data file."

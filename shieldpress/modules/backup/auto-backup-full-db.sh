@@ -15,12 +15,13 @@ echo "  One job backs up databases one at a time."
 echo "  It uses a lock, nice/ionice and a delay between dumps."
 echo ""
 
+sp_table_header 4:No 9:Engine 27:Database 0:Target
 declare -a ENGINES DBS PATHS LABELS
 index=1
 add_database(){
     local engine="$1" db="$2" domain_path="$3" label="$4"
     ENGINES[$index]="$engine"; DBS[$index]="$db"; PATHS[$index]="$domain_path"; LABELS[$index]="$label"
-    printf '  %2d) %-9s %-30s %s\n' "$index" "$engine" "$db" "$label"
+    sp_table_row "$index" "$engine" "$db" "$label"
     ((index++))
 }
 
@@ -53,6 +54,7 @@ if command -v psql >/dev/null 2>&1; then
     done < <(runuser -u postgres -- psql -tAc "SELECT datname FROM pg_database WHERE datistemplate=false AND datname <> 'postgres'" 2>/dev/null)
 fi
 
+sp_table_footer
 [ "$index" -gt 1 ] || { echo "No supported databases found."; pause; exit 1; }
 echo "  0) Back"
 echo "----------------------------------------------------"

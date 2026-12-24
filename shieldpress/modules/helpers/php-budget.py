@@ -17,6 +17,18 @@ def setting(text, key, value):
     return text.rstrip() + f'\n{key} = {value}\n'
 
 
+def managed_limit(text, key, current, target):
+    marker = f'; ShieldPress automatic {key} = '
+    pattern = r'(?m)^' + re.escape(marker) + r'(\d+) ceiling=(\d+)$'
+    previous = re.search(pattern, text)
+    text = re.sub(pattern + r'\n?', '', text)
+    ceiling = int(previous[2]) if previous and int(previous[1]) == current else current
+    limit = min(ceiling, target) if ceiling > 0 else target
+    if ceiling <= 0 or limit < ceiling:
+        text = f'\n{marker}{limit} ceiling={ceiling}\n' + text.lstrip('\n')
+    return text, limit
+
+
 def memory_profile(proc=Path('/proc')):
     info = (proc / 'meminfo').read_text()
     total = int(re.search(r'MemTotal:\s+(\d+)', info)[1]) // 1024
@@ -59,8 +71,7 @@ def plan(root, total_mb, worker_mb, cpus):
         end = section.end() + following.start() if following else len(text)
         global_text = text[section.end():end]
         current = re.search(r'(?m)^\s*process.max\s*=\s*(\d+)', global_text)
-        if current and int(current[1]) > 0:
-            limit = min(limit, int(current[1]))
+        global_text, limit = managed_limit(global_text, "process.max", int(current[1]) if current else 0, limit)
         # Includes can change FPM's active section to the last loaded pool.
         # Place global directives before includes, never append after them.
         global_text = re.sub(r'(?m)^[ \t]*process\.max\s*=.*\n?', '', global_text)
@@ -73,7 +84,7 @@ def plan(root, total_mb, worker_mb, cpus):
             current = re.search(r'(?m)^\s*pm.max_children\s*=\s*(\d+)', original)
             if not current:
                 raise ValueError(f'Missing pm.max_children: {pool}')
-            cap = min(int(current[1]), pool_cap)
+            original, cap = managed_limit(original, "pm.max_children", int(current[1]), pool_cap)
             updated = setting(original, 'pm.max_children', cap)
             # Keep custom dynamic/static pools valid while reducing their maximum.
             for key in ('pm.start_servers', 'pm.min_spare_servers', 'pm.max_spare_servers'):

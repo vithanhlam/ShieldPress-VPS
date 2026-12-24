@@ -567,8 +567,7 @@ domain_health_check(){
     local FAIL_COUNT=0
     local FAILED_LIST=()
 
-    printf "  %-35s %-8s %-8s %s\n" "DOMAIN" "HTTP" "HTTPS" "TIME"
-    echo "  -------------------------------------------------------------------"
+    sp_table_header 0:Domain 8:HTTP 8:HTTPS 12:Time
 
     for d in "$DOMAINS_ROOT"/*/; do
         [ -d "$d" ] || continue
@@ -604,12 +603,11 @@ domain_health_check(){
             *)     HTTPS_COLOR="\e[31m"; ((FAIL_COUNT++)); FAILED_LIST+=("$DN ($HTTPS_CODE)") ;;
         esac
 
-        printf "  %-35s ${HTTP_COLOR}%-8s\e[0m ${HTTPS_COLOR}%-8s\e[0m %s\n" \
-            "$DN" "$HTTP_CODE" "$HTTPS_CODE" "$RESP_TIME"
+        sp_table_row "$DN" "${HTTP_COLOR}${HTTP_CODE}\e[0m" "${HTTPS_COLOR}${HTTPS_CODE}\e[0m" "$RESP_TIME"
     done
 
     echo ""
-    echo "  -------------------------------------------------------------------"
+    sp_table_footer
     echo "  Total: $TOTAL | OK: $OK_COUNT | Failed: $FAIL_COUNT"
 
     if [ "$FAIL_COUNT" -gt 0 ]; then

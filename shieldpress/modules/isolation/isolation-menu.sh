@@ -171,9 +171,7 @@ audit_isolation(){
 
     echo ""
     sp_title 'Isolation Audit'
-    printf "%-25s %-12s %-6s %-6s %-10s %-8s %-8s\n" \
-        "Domain" "Owner" "Perm" "PHP" "Socket" "OpenBase" "Config"
-    echo "--------------------------------------------------------------"
+    sp_table_header 0:Domain 14:Owner 6:Perm 5:PHP 8:Socket 8:OpenBase 7:Config
 
     for d in "$DOMAINS_ROOT"/*; do
         [ -d "$d" ] || continue
@@ -225,11 +223,10 @@ audit_isolation(){
             PERM="${PERM}(!)"
         fi
 
-        printf "%-25s %-12s %-6s %-6s %-10s %-8s %-8s\n" \
-            "$DOMAIN" "$OWNER" "$PERM" "$PHP_VER" "$SOCK_ST" "$OB_ST" "$CFG_ST"
+        sp_table_row "$DOMAIN" "$OWNER" "$PERM" "$PHP_VER" "$SOCK_ST" "$OB_ST" "$CFG_ST"
     done
 
-    echo "======================================================================"
+    sp_table_footer
     echo ""
     echo "Legend: (!) = issue detected | OLD = open_basedir has shared /tmp (run Repair All)"
 }

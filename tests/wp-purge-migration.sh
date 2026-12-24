@@ -18,10 +18,10 @@ fail(){ echo "[FAIL] $*" >&2; }
 for run in 1 2; do
     patch_wp_purge_worker
     cmp "$MU" "$BASE_DIR/templates/wp-mu-plugins/shieldpress-cache-purge.php"
-    grep -qx SP_20261110_WP_PURGE_WORKER "$PATCH_REGISTRY"
+    grep -qx SP_20261224_WP_PURGE_WORKER "$PATCH_REGISTRY"
     [ ! -f /etc/sudoers.d/shieldpress-cache-purge ]
     systemctl is-active --quiet crond
     grep -q process-purge-signals /etc/cron.d/shieldpress-cache-purge
     echo "PASS: legacy plugin and missing worker migration (run $run)"
 done
-[ "$(grep -c SP_20261110_WP_PURGE_WORKER "$PATCH_REGISTRY")" = 1 ]
+[ "$(grep -c SP_20261224_WP_PURGE_WORKER "$PATCH_REGISTRY")" = 1 ]

@@ -98,8 +98,7 @@ list_domains_sftp_enabled(){
     echo ""
     echo -e "${CYAN}SFTP Accounts${RESET}"
     echo "--------------------------------------------"
-    printf "%-4s %-25s %-10s\n" "No" "Domain" "Status"
-    echo "--------------------------------------------"
+    sp_table_header 4:No 0:Domain 10:Status
 
     local i=1
     for d in "$DOMAINS_ROOT"/*/; do
@@ -112,11 +111,11 @@ list_domains_sftp_enabled(){
 
         [ "$SFTP_ST" = "enabled" ] || [ "$SFTP_ST" = "disabled" ] || continue
 
-        printf "%-4s %-25s %-10s\n" "$i" "$DNAME" "$SFTP_ST"
+        sp_table_row "$i" "$DNAME" "$SFTP_ST"
         DOMAIN_FOLDERS[$i]=$(basename "$d")
         ((i++))
     done
-    echo "--------------------------------------------"
+    sp_table_footer
 }
 
 # ======================================

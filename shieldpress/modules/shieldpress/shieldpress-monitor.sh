@@ -1576,8 +1576,7 @@ view_login_activity(){
     local LOGIN_LINES=$(detect_failed_logins)
 
     if [ -n "$LOGIN_LINES" ]; then
-        printf "  ${DIM}%-12s %-16s %s${RESET}\n" "User" "IP Address" "Time"
-        echo "  ─────────────────────────────────────"
+        sp_table_header 0:User 18:"IP Address" 20:Time
         echo "$LOGIN_LINES" | while IFS= read -r line; do
             [ -z "$line" ] && continue
             local parts=($line)
@@ -1589,8 +1588,9 @@ view_login_activity(){
             FAIL_USER=$(echo "$line" | grep -oP 'for (?:invalid user )?\K\S+' || echo "unknown")
             FAIL_IP=$(echo "$line" | grep -oP 'from \K[0-9.]+' || echo "unknown")
 
-            printf "  ${RED}%-12s${RESET} %-16s %s\n" "$FAIL_USER" "$FAIL_IP" "$FAIL_TIME"
+            sp_table_row "${RED}$FAIL_USER${RESET}" "$FAIL_IP" "$FAIL_TIME"
         done
+        sp_table_footer
     else
         ok "No failed login attempts in the last hour"
     fi

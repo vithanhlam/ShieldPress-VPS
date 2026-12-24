@@ -73,6 +73,7 @@ LAST_UPDATE_CHECK=0
 
 check_shieldpress_update(){
     local force="${1:-}"
+    if [[ $force == force ]]; then poll_update_check discard; fi
     local now
     now=$(date +%s)
     if [ "$force" != "force" ] && [ "$UPDATE_CHECK_STATUS" != "not_checked" ] && [ $((now - LAST_UPDATE_CHECK)) -lt "$UPDATE_CHECK_TTL" ]; then
@@ -87,8 +88,26 @@ check_shieldpress_update(){
         return
     fi
 
+    if [[ $force != force ]]; then
+        exec {update_fd}< <(printf "%s\n" "$(sp_remote_version)")
+        return
+    fi
     REMOTE_SHIELDPRESS_VERSION=$(sp_remote_version)
+    finish_update_check
+}
 
+poll_update_check(){
+    [[ -n ${update_fd:-} ]] || return 0
+    if [[ ${1:-} != discard ]]; then
+        read -r -t 0 -u "$update_fd" || return 0
+        IFS= read -r -u "$update_fd" REMOTE_SHIELDPRESS_VERSION || true
+        finish_update_check
+    fi
+    exec {update_fd}<&-
+    unset update_fd
+}
+
+finish_update_check(){
     if [ -z "$REMOTE_SHIELDPRESS_VERSION" ]; then
         UPDATE_CHECK_STATUS="failed"
         UPDATE_AVAILABLE=0
@@ -109,6 +128,7 @@ show_update_status(){
         available)
             echo -e "Update: ${YELLOW}New version ${REMOTE_SHIELDPRESS_VERSION} available${RESET} (installed ${SHIELDPRESS_VERSION})"
             ;;
+        checking) echo -e "Update: ${CYAN}Checking in background${RESET}" ;;
         latest)
             echo -e "Update: ${GREEN}Latest version${RESET} (${SHIELDPRESS_VERSION})"
             ;;
@@ -342,10 +362,10 @@ svc_badge(){
     fi
 }
 
-hr(){ echo -e "${CYAN}+----------------------------------------------------------------------------+${RESET}"; }
+hr(){ sp_border '├' '┤'; }
 
 section_title(){
-    printf "${CYAN}|${RESET} ${BOLD}%-74s${RESET} ${CYAN}|${RESET}\n" "$1"
+    printf "${CYAN}${BOLD}  %s${RESET}\n" "$1"
 }
 
 status_badge(){
@@ -384,16 +404,31 @@ menu_button(){
     printf "${COLOR}[%2s]${RESET} %-28s" "$NUM" "$LABEL"
 }
 
-collect_dashboard_metrics(){
-    DISK_PERCENT=$(df -P / | awk 'NR==2 {print $5}' | tr -d '%')
-    DISK_USED=$(df -Ph / | awk 'NR==2 {print $3}')
-    DISK_TOTAL=$(df -Ph / | awk 'NR==2 {print $2}')
+dashboard_php_status(){
+    local unit loaded state rest version found=0
+    while read -r unit loaded state rest; do
+        [[ $unit =~ ^php([0-9]+)([0-9])-php-fpm[.]service$ ]] || continue
+        version="${BASH_REMATCH[1]}.${BASH_REMATCH[2]}"
+        found=1
+        if [[ $state == active ]]; then
+            printf '  PHP %-8s %b\n' "$version" "$(svc_badge OK)"
+        else
+            printf '  PHP %-8s %b\n' "$version" "$(svc_badge DOWN)"
+        fi
+    done < <(systemctl list-units --all --type=service --plain --no-legend --no-pager 'php*-php-fpm.service' 2>/dev/null)
+    if (( !found )); then
+        printf '  PHP-FPM      [N/A]\n'
+    fi
+}
 
-    RAM_TOTAL=$(free -m | awk '/Mem:/ {print $2}')
-    RAM_USED=$(free -m | awk '/Mem:/ {print $3}')
+collect_dashboard_metrics(){
+    local disk_percent
+    read -r ROOT_DEVICE DISK_TOTAL DISK_USED _ disk_percent _ < <(LC_ALL=C df -Ph / | sed -n '2p')
+    DISK_PERCENT=${disk_percent%\%}
+    read -r RAM_TOTAL RAM_USED SWAP_TOTAL SWAP_USED < <(
+        LC_ALL=C free -m | awk '/^Mem:/ {total=$2; used=$3} /^Swap:/ {print total,used,$2,$3}'
+    )
     [ "$RAM_TOTAL" -gt 0 ] 2>/dev/null && RAM_PERCENT=$((RAM_USED*100/RAM_TOTAL)) || RAM_PERCENT=0
-    SWAP_TOTAL=$(free -m | awk '/Swap:/ {print $2}')
-    SWAP_USED=$(free -m | awk '/Swap:/ {print $3}')
     CPU_LOAD=$(uptime | awk -F'load average:' '{ print $2 }' | cut -d, -f1 | xargs)
 
     DOMAIN_COUNT=$(find "$DOMAINS_ROOT" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
@@ -413,7 +448,9 @@ collect_dashboard_metrics(){
     NGINX_CONN=$(get_nginx_connections)
     REQ_SEC=$(get_requests_per_sec)
     VALKEY_MEM=$(get_valkey_memory)
-    OPEN_PORT_COUNT=$(ss -tuln | awk 'NR>1 {print $5}' | grep -oE '[0-9]+$' | sort -n | uniq | wc -l)
+    local sockets
+    sockets=$(ss -tuln 2>/dev/null)
+    OPEN_PORT_COUNT=$(printf "%s\n" "$sockets" | awk 'NR>1 {print $5}' | grep -oE '[0-9]+$' | sort -n | uniq | wc -l)
 
     DB_PUBLIC="no"
     ALERTS=0
@@ -421,7 +458,7 @@ collect_dashboard_metrics(){
     [ "$RAM_PERCENT" -ge 90 ] && ALERTS=$((ALERTS+1))
     [ "$NGINX_STATE" = "OK" ] || ALERTS=$((ALERTS+1))
     [ "$FIREWALL_STATE" = "OK" ] || ALERTS=$((ALERTS+1))
-    if ss -tuln | grep -Eq '0\.0\.0\.0:3306|\*:3306|\[::\]:3306|:::3306|0\.0\.0\.0:5432|\*:5432|\[::\]:5432|:::5432'; then
+    if grep -Eq '0\.0\.0\.0:3306|\*:3306|\[::\]:3306|:::3306|0\.0\.0\.0:5432|\*:5432|\[::\]:5432|:::5432' <<< "$sockets"; then
         DB_PUBLIC="yes"
         ALERTS=$((ALERTS+1))
     fi
@@ -430,15 +467,13 @@ collect_dashboard_metrics(){
 show_dashboard(){
 
 collect_dashboard_metrics
-clear
 
 HEALTH_COLOR="$GREEN"
 HEALTH_TEXT="OK"
 [ "$ALERTS" -gt 0 ] && { HEALTH_COLOR="$YELLOW"; HEALTH_TEXT="CHECK"; }
 if [ "$DISK_PERCENT" -ge 95 ] || [ "$RAM_PERCENT" -ge 95 ] || [ "$NGINX_STATE" != "OK" ]; then HEALTH_COLOR="$RED"; HEALTH_TEXT="DANGER"; fi
 
-hr
-printf "${CYAN}|${RESET} ${BOLD}${WHITE}%-36s${RESET} ${DIM}%-20s${RESET} ${HEALTH_COLOR}%-15s${RESET} ${CYAN}|${RESET}\n" \
+printf "  ${BOLD}${WHITE}%-36s${RESET} ${DIM}%-20s${RESET} ${HEALTH_COLOR}%-15s${RESET}\n" \
     "ShieldPress VPS v${SHIELDPRESS_VERSION}" "Control Dashboard" "Status: $HEALTH_TEXT"
 hr
 printf "  Load: %-18s Ports: %-5s Alerts: ${HEALTH_COLOR}%-3s${RESET} Domains: %-4s\n" \
@@ -450,7 +485,7 @@ echo ""
 section_title "Resource Usage"
 metric_bar "Disk /" "$DISK_PERCENT" "$DISK_USED/$DISK_TOTAL"
 # Show the filesystem holding domain data separately when /home is mounted elsewhere.
-if [ "$(df -P /home 2>/dev/null | awk 'NR==2 {print $1}')" != "$(df -P / | awk 'NR==2 {print $1}')" ]; then
+if [ "$(df -P /home 2>/dev/null | awk 'NR==2 {print $1}')" != "$ROOT_DEVICE" ]; then
     local home_total home_used home_avail home_percent
     read -r home_total home_used home_avail home_percent < <(LC_ALL=C df -Ph /home | awk 'NR==2 {print $2,$3,$4,$5}')
     metric_bar "/home" "${home_percent%\%}" "$home_used/$home_total (free $home_avail)"
@@ -462,6 +497,8 @@ hr
 section_title "Services"
 printf "  %-12s %b   %-12s %b   %-12s %b\n" "Nginx" "$(svc_badge "$NGINX_STATE")" "MariaDB" "$(svc_badge "$DB_STATE")" "PostgreSQL" "$(svc_badge "$PG_STATE")"
 printf "  %-12s %b   %-12s %b   %-12s %b\n" "Valkey" "$(svc_badge "$VALKEY_STATE")" "Firewall" "$(svc_badge "$FIREWALL_STATE")" "Fail2ban" "$(svc_badge "$FAIL2BAN_STATE")"
+
+dashboard_php_status
 
 hr
 section_title "Applications & Traffic"
@@ -485,12 +522,16 @@ printf "  "; menu_button 1 "Admin Menu" "$CYAN"; menu_button 2 "Update" "$YELLOW
 printf "  "; menu_button 3 "Clear All Cache" "$MAGENTA"; menu_button 4 "Add Domain" "$GREEN"; echo ""
 printf "  "; menu_button 5 "Install SSL" "$BLUE"; menu_button 6 "Backup" "$CYAN"; echo ""
 printf "  "; menu_button 7 "Exit" "$RED"; echo ""
-hr
 
 }
 
 # ===== HANDLE DIRECT ACTIONS =====
 if [ -n "$SHIELDPRESS_ACTION" ]; then
+    case "$SHIELDPRESS_ACTION" in
+        update|autoupdate|cache|domain|ssl|backup|github)
+            sp_audit_selection cli 1 "$SHIELDPRESS_ACTION"
+            ;;
+    esac
     case "$SHIELDPRESS_ACTION" in
         version)
             cat "$VERSION_FILE" 2>/dev/null || echo "unknown"
@@ -504,7 +545,7 @@ if [ -n "$SHIELDPRESS_ACTION" ]; then
             echo -e "${CYAN}──────────────────────────────────────${RESET}"
 
             # Check for new version and notify
-            check_shieldpress_update
+            check_shieldpress_update force
             if [ "$UPDATE_AVAILABLE" = "1" ]; then
                 echo ""
                 echo -e "  ${BOLD}${YELLOW}╔══════════════════════════════════════╗${RESET}"
@@ -540,16 +581,37 @@ check_shieldpress_update
 # ===== REALTIME LOOP =====
 if [ "$SHIELDPRESS_ACTION" != "menu" ]; then
 
+dashboard_first_frame=1
 while true; do
-show_dashboard
-key=""
-    printf "Quick action [1-7, q]: "
-    IFS= read -r -n 1 -s -t 3 key || key=""
-    printf "\n"
+    poll_update_check
+    dashboard_frame=$(show_dashboard | sp_panel)
+    if (( dashboard_first_frame )); then
+        clear
+        dashboard_first_frame=0
+    fi
+    printf '\033[H%s\nQuick action [1-7, 0 or q to exit]: \033[J' "${dashboard_frame//$'\n'/$'\033[K\n'}"
+    key=""
+    if IFS= read -r -n 1 -s -t 3 key; then
+        :
+    elif (( $? > 128 )); then
+        continue
+    else
+        exit 0
+    fi
     key="${key//[[:space:]]/}"
+    [[ $key =~ ^[0-7qQ]$ ]] || continue
+    printf "\n"
+    dashboard_first_frame=1
+    case "$key" in
+        1) sp_audit_selection dashboard 1 "Admin Menu" ;;
+        2) sp_audit_selection dashboard 2 "Update" ;;
+        3) sp_audit_selection dashboard 3 "Clear All Cache" ;;
+        4) sp_audit_selection dashboard 4 "Add Domain" ;;
+        5) sp_audit_selection dashboard 5 "Install SSL" ;;
+        6) sp_audit_selection dashboard 6 "Backup" ;;
+    esac
 case "$key" in
 1) echo "Opening Admin Menu..."; break ;;
-"" ) continue ;;
 2)
     check_shieldpress_update force
     run_shieldpress_update
@@ -559,6 +621,7 @@ case "$key" in
 5) bash "$MODULE_DIR/ssl/install-ssl.sh" ;;
 6) bash "$MODULE_DIR/backup/backup-menu.sh" ;;
 7|q|Q|0) exit 0 ;;
+*) sp_invalid ;;
 esac
 done
 fi
@@ -569,9 +632,10 @@ SHIELDPRESS_ACTION=""
 # ===== MENU =====
 while true; do
 
+poll_update_check
 clear
-hr
-printf "${CYAN}|${RESET} ${BOLD}${WHITE}%-74s${RESET} ${CYAN}|${RESET}\n" "ShieldPress VPS v${SHIELDPRESS_VERSION} Admin Menu"
+{
+printf "  ${BOLD}${WHITE}%s${RESET}\n" "ShieldPress VPS v${SHIELDPRESS_VERSION} Admin Menu"
 hr
 show_update_status
 hr
@@ -607,11 +671,23 @@ printf "  "; menu_button 21 "Tools & Utilities" "$BLUE"; menu_button 22 "Telegra
 printf "  "; menu_button 23 "ShieldPress Monitor" "$GREEN"; menu_button 24 "Email Server" "$MAGENTA"; echo ""
 printf "  "; menu_button 25 "About Us" "$CYAN"; menu_button 26 "Migration Patches" "$YELLOW"; echo ""
 printf "  "; menu_button 27 "Update ShieldPress VPS" "$YELLOW"; menu_button 28 "GitHub" "$CYAN"; echo ""
-printf "  "; menu_button 0 "Exit" "$RED"; echo ""
-hr
+printf "  "; menu_button 0 "Back to Dashboard" "$YELLOW"; echo ""
+} | sp_panel
 
-read -r -p "Select: " choice
-choice="${choice//[[:space:]]/}"
+sp_prompt choice
+admin_actions=(
+    "" "Install Stack" "Core Server" "Nginx Manager" "PHP Manager"
+    "Domain Manager" "SSL Manager" "WordPress Manager" "Laravel Manager"
+    "Node.js Manager" "Database Manager" "Backup and Restore" "Cache Manager"
+    "Security and Firewall" "Monitoring and Logs" "Upgrade Manager"
+    "Self-Healing and Repair" "Optimization" "RAM Manager" "Disk Manager"
+    "SFTP Manager" "Tools and Utilities" "Telegram Notifications"
+    "ShieldPress Monitor" "Email Server" "About Us" "Migration Patches"
+    "Update ShieldPress VPS" "GitHub"
+)
+if [[ $choice =~ ^([1-9]|1[0-9]|2[0-8])$ && ( $choice != 1 || $INSTALL_OPTION == 1 ) ]]; then
+    sp_audit_selection admin "$choice" "${admin_actions[choice]}"
+fi
 
 case $choice in
 1)
@@ -649,7 +725,8 @@ fi
 26) bash "$MODULE_DIR/patches/patches-menu.sh" ;;
 27) check_shieldpress_update force; run_shieldpress_update ;;
 28) bash "$MODULE_DIR/github/github-menu.sh" ;;
-0) exit 0 ;;
+0) break ;;
+*) sp_invalid ;;
 esac
 
 done

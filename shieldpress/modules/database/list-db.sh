@@ -151,8 +151,7 @@ while true; do
         exit 0
     fi
 
-    printf "%-4s %-32s %-20s %s\n" "No" "Database" "User" "Size"
-    echo "----------------------------------------------------------------"
+    sp_table_header 4:No 0:Database 20:User 12:Size
 
     idx=1
     for line in "${DB_LINES[@]}"; do
@@ -166,11 +165,11 @@ while true; do
             DB_SIZE="-"
         fi
 
-        printf "%-4s %-32s %-20s %s\n" "$idx" "$DB_NAME" "${DB_USER:-"-"}" "$DB_SIZE"
+        sp_table_row "$idx" "$DB_NAME" "${DB_USER:-"-"}" "$DB_SIZE"
         idx=$((idx + 1))
     done
 
-    echo "----------------------------------------------------------------"
+    sp_table_footer
     echo "Enter database number to view details, or 0 to back."
     read -p "Select: " CHOICE
 

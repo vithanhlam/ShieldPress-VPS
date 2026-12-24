@@ -29,11 +29,11 @@ setup_purge_system() {
         fi
     done
 
-    # 3. Cron job to process signal files every minute
+    # 3. Cron job to process signal files every five seconds
     # PHP writes to /home/domains/*/tmp/.purge-cache (bypasses PrivateTmp)
     cat > "$CRON_FILE" <<EOF
 # ShieldPress: process cache purge signals from PHP
-* * * * * root $SIGNAL_SCRIPT >/dev/null 2>&1
+* * * * * root /usr/bin/flock -n /run/shieldpress-purge.lock /bin/bash -c 'for ((i=0;i<12;i++)); do $SIGNAL_SCRIPT; sleep 5; done' >/dev/null 2>&1
 EOF
     [ -s "$CRON_FILE" ] || return 1
     chmod 644 "$CRON_FILE" || return 1

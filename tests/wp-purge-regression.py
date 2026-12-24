@@ -39,7 +39,14 @@ with tempfile.TemporaryDirectory() as temp:
         helper.write_text('#!/bin/sh\nexit 1\n')
         helper.chmod(0o755)
         signals.consume(base, helper)
-        assert (site / 'tmp/.purge-cache').exists(), 'Failed purges must remain retryable'
+        assert (site / 'tmp/.purge-cache.pending').exists(), 'Failed purges must remain retryable'
+        helper.write_text('#!/bin/sh\nexit 0\n')
+        signals.consume(base, helper)
+        assert not (site / 'tmp/.purge-cache.pending').exists()
+        assert php(mode) == 'queued:queued'
+        helper.write_text(f'#!/bin/sh\nprintf example_com > "{site}/tmp/.purge-cache"\n')
+        signals.consume(base, helper)
+        assert (site / 'tmp/.purge-cache').exists()
         helper.write_text('#!/bin/sh\nexit 0\n')
         signals.consume(base, helper)
         assert not (site / 'tmp/.purge-cache').exists()

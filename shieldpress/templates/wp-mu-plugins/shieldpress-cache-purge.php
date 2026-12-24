@@ -186,7 +186,7 @@ class ShieldPress_Cache_Purge {
         if ( $_GET['shieldpress_purged'] === 'ok' ) {
             echo '<div class="notice notice-success is-dismissible"><p><strong>ShieldPress:</strong> Cache purged successfully.</p></div>';
         } elseif ( $_GET['shieldpress_purged'] === 'queued' ) {
-            echo '<div class="notice notice-info is-dismissible"><p><strong>ShieldPress:</strong> Cache purge queued. The background worker normally clears FastCGI cache within one minute.</p></div>';
+            echo '<div class="notice notice-info is-dismissible"><p><strong>ShieldPress:</strong> Cache purge queued. The background worker normally clears FastCGI cache within five seconds.</p></div>';
         } else {
             echo '<div class="notice notice-error is-dismissible"><p><strong>ShieldPress:</strong> Failed to purge FastCGI cache. Run <code>shieldpress &gt; Cache &gt; Auto Purge</code> to fix permissions.</p></div>';
         }

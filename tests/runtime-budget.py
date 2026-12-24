@@ -65,6 +65,21 @@ with tempfile.TemporaryDirectory() as temp:
                 raise AssertionError('Apply failure must propagate')
         assert pool.read_text() == original
 
+# An automatic reduction must be reversible, but an explicit lower ceiling wins.
+with tempfile.TemporaryDirectory() as temp:
+    root = Path(temp)
+    directory = branch(root, 'php84', 1)
+    pool = directory / 'php-fpm.d/pool0.conf'
+    pool.write_text(pool.read_text().replace('pm.max_children = 50', 'pm.max_children = 4'))
+    for ram, expected in ((4096, 4), (1024, 1), (4096, 4)):
+        changes, limits = php.plan(root, ram, 128, 2)
+        for path, text in changes.items():
+            path.write_text(text)
+        assert f'pm.max_children = {expected}\n' in pool.read_text()
+        assert not php.plan(root, ram, 128, 2)[0]
+    pool.write_text(pool.read_text().replace('pm.max_children = 4', 'pm.max_children = 2'))
+    assert not php.plan(root, 4096, 128, 2)[0]
+
 legacy = '''server {
     location ~ \\.php$ {
         fastcgi_pass unix:/run/php.sock;

@@ -122,13 +122,14 @@ echo ""
 echo -e "  ${BOLD}Ports:${RESET}"
 echo -e "  ──────────────────────────────────────"
 
+sp_table_header 6:Port 0:Service 12:Status
 check_port(){
     local port="$1"
     local name="$2"
     if ss -tlnp 2>/dev/null | grep -q ":${port} "; then
-        printf "  %-6s %-20s ${GREEN}● Open${RESET}\n" "$port" "$name"
+        sp_table_row "$port" "$name" "${GREEN}● Open${RESET}"
     else
-        printf "  %-6s %-20s ${RED}● Closed${RESET}\n" "$port" "$name"
+        sp_table_row "$port" "$name" "${RED}● Closed${RESET}"
     fi
 }
 
@@ -136,6 +137,7 @@ check_port 25  "SMTP"
 check_port 587 "Submission (STARTTLS)"
 check_port 993 "IMAPS (SSL)"
 check_port 143 "IMAP"
+sp_table_footer
 
 echo ""
 read -p "Press Enter..."

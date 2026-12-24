@@ -607,68 +607,7 @@ remove_ioncube(){
 # VIEW LOGS
 # =================================================
 
-view_logs(){
-    echo "Select log to view:"
-    echo "1) Nginx access log"
-    echo "2) Nginx error log"
-    echo "3) PHP-FPM error log"
-    echo "4) MariaDB log"
-    echo "5) ShieldPress tools log"
-    echo "6) Domain-specific Nginx log"
-    echo "0) Back"
-    read -p "Choose: " c
-    case "${c}" in 0|"") return 0 ;; esac
-
-    case $c in
-        1) tail -f /var/log/nginx/access.log ;;
-        2) tail -f /var/log/nginx/error.log ;;
-        3)
-            # Tìm PHP log từ version đang active
-            for php in 84 83 82 81; do
-                LOG="/var/opt/remi/php${php}/log/php-fpm/error.log"
-                if [ -f "$LOG" ]; then
-                    echo "Showing PHP${php} log: $LOG"
-                    tail -f "$LOG"
-                    break
-                fi
-            done
-            ;;
-        4) tail -f /var/log/mariadb/mariadb.log 2>/dev/null || \
-           tail -f /var/lib/mysql/*.err 2>/dev/null || \
-           warn "MariaDB log not found" ;;
-        5) tail -f "$LOG_FILE" ;;
-        6)
-            DOMAINS_ROOT="/home/domains"
-            echo ""
-            echo "Available domains:"
-            i=1
-            declare -a DLIST
-            for d in "$DOMAINS_ROOT"/*/; do
-                [ -d "$d" ] || continue
-                DN=$(grep "^DOMAIN=" "$d/config/domain.env" 2>/dev/null | cut -d'=' -f2 | tr -d '[:space:]')
-                [ -z "$DN" ] && continue
-                echo "$i) $DN"
-                DLIST[$i]=$(basename "$d")
-                ((i++))
-            done
-            echo "  0) Back"
-            read -p "Select: " DC
-            case "${DC}" in 0|"") return 0 ;; esac
-            DF="${DLIST[$DC]}"
-            [ -z "$DF" ] && { warn "Invalid"; return; }
-            LOG_DIR="/var/log/nginx/domains/$DF"
-            echo "1) access.log  2) error.log"
-            echo "0) Back"
-            read -p "Choose: " LC
-            case "${LC}" in 0|"") return 0 ;; esac
-            case $LC in
-                1) tail -f "$LOG_DIR/access.log" ;;
-                2) tail -f "$LOG_DIR/error.log" ;;
-            esac
-            ;;
-        *) warn "Invalid option" ;;
-    esac
-}
+source "$BASE_DIR/modules/tools/view-logs.sh"
 
 # =================================================
 # SHOW PHP MODULES
@@ -714,7 +653,7 @@ while true; do
 
     case $opt in
         1)  edit_db ;;
-        2)  view_logs ;;
+        2)  view_logs; continue ;;
         3)  bash "$BASE_DIR/modules/tools/meilisearch.sh"; continue ;;
         4)  bash "$BASE_DIR/modules/tools/auto-reload-db.sh" ;;
         5)  status ;;

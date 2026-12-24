@@ -168,8 +168,7 @@ WHERE table_schema='$DB_NAME';
 ")
 
 echo ""
-echo "Table | Size(MB) | Fragmentation(%)"
-echo "----------------------------------------"
+sp_table_header 0:Table 12:"Size (MB)" 18:"Fragmentation (%)"
 
 OPT_TABLES=()
 
@@ -177,7 +176,7 @@ while read -r TABLE SIZE FRAG; do
 
     [[ -z "$TABLE" ]] && continue
 
-    printf "%-25s %-10s %-10s\n" "$TABLE" "$SIZE" "$FRAG"
+    sp_table_row "$TABLE" "$SIZE" "$FRAG"
 
     SIZE_INT=${SIZE%.*}
 
@@ -186,6 +185,7 @@ while read -r TABLE SIZE FRAG; do
     fi
 
 done <<< "$TABLES"
+sp_table_footer
 
 echo ""
 echo "Tables to optimize: ${#OPT_TABLES[@]}"

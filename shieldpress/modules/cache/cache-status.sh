@@ -10,8 +10,7 @@ RESET="\e[0m"
 
 clear
 sp_header 'Smart Cache Status'
-printf "%-25s %-10s %-10s %-10s %-6s %-10s\n" "Domain" "FastCGI" "Valkey" "OPcache" "PHP" "CacheSize"
-echo "----------------------------------------------------------------"
+sp_table_header 0:Domain 8:FastCGI 7:Valkey 8:OPcache 5:PHP 10:CacheSize
 
 for d in "$DOMAINS_ROOT"/*/; do
     [ -d "$d" ] || continue
@@ -60,11 +59,10 @@ for d in "$DOMAINS_ROOT"/*/; do
         CACHE_SIZE="-"
     fi
 
-    printf "%-25s %-10b %-10b %-10b %-6s %-10s\n" \
-        "$DOMAIN" "$FASTCGI" "$VALKEY" "$OPCACHE" "$PHP_VER" "$CACHE_SIZE"
+    sp_table_row "$DOMAIN" "$FASTCGI" "$VALKEY" "$OPCACHE" "$PHP_VER" "$CACHE_SIZE"
 done
 
-echo "================================================================"
+sp_table_footer
 echo ""
 
 # Tổng cache size

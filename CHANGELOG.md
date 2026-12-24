@@ -1,3 +1,13 @@
+## v1.3.160 — 2026-12-24 — Faster menus, server activity controls, and WordPress cache purging
+
+- Refresh the dashboard in place, show PHP-FPM status by installed version, and check for updates in the background. Keep quick actions responsive, return to the dashboard with 0, and exit cleanly on closed input.
+- Align colored table columns and wrap long values. Stack labelled fields on narrow terminals. Improve progress indicators, estimated remaining time, and command failure messages.
+- Add recent entries, literal search, and live viewing to **Tools & Utilities → View Logs**. Press q or Ctrl+C to stop following a log. View PHP-FPM logs by version, Nginx logs by domain, and system warnings.
+- Record ShieldPress menu selections separately from SSH history. Add optional interactive SSH Bash command recording and auditd file events for authenticated sessions, including SFTP and SCP writes. Show source accounts, sessions, operations, paths, and results. Common credential patterns are masked in command history.
+- Add **Server recording** controls for root activity and a 1–100 MiB per-file limit for SSH history and menu log rotation. Default to 10 MiB, check menu rotation every ten minutes, and retain seven compressed archives. Preserve existing recordings and leave system authentication logs and auditd retention under OS control.
+- Refresh existing SSH recording hooks during upgrades without enabling disabled recording. Recalculate automatic PHP-FPM worker limits when resources recover while respecting manually configured ceilings.
+- Process WordPress purge signals approximately every five seconds. Preserve requests received during an active purge, retry failed requests, and refresh installed MU plugins and cron configuration on upgrade.
+
 ## v1.3.159 — 2026-12-21 — Application cache and log maintenance, website database backups, and Meilisearch setup
 
 - Keep the Meilisearch submenu open after successful actions, cancellations, and errors. Display website connection settings immediately after creating a key, distinguish search and CRM synchronization keys, and add a connection guide with local service health and saved-key status.

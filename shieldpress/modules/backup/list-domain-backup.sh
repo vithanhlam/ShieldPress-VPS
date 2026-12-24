@@ -18,9 +18,7 @@ case "$VIEW_MODE" in
 1)
     # ===== OVERVIEW =====
     echo ""
-    printf "%-25s %-6s %-6s %-10s %-8s %-12s\n" \
-        "Domain" "DB" "Files" "Full" "Type" "Last Backup"
-    echo "----------------------------------------------------------------"
+    sp_table_header 0:Domain 5:DB 5:Files 5:Full 5:Type 19:"Last Backup"
 
     for d in "$DOMAINS_ROOT"/*/; do
         [ -d "$d" ] || continue
@@ -54,11 +52,10 @@ case "$VIEW_MODE" in
             *) TYPE_SHORT="PHP" ;;
         esac
 
-        printf "%-25s %-6s %-6s %-10s %-8s %-12s\n" \
-            "$DOMAIN" "$DB_COUNT" "$FILE_COUNT" "$FULL_COUNT" "$TYPE_SHORT" "$LAST_DATE"
+        sp_table_row "$DOMAIN" "$DB_COUNT" "$FILE_COUNT" "$FULL_COUNT" "$TYPE_SHORT" "$LAST_DATE"
     done
 
-    echo "================================================================"
+    sp_table_footer
     echo ""
 
     # Total backup storage

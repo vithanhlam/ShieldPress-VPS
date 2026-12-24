@@ -34,6 +34,24 @@ sp_menu_grid "1|Check Versions & CVE Advisories|cyan" "2|Apply Repository Securi
         self.assertIn('[ 1] Check                        [ 2]', render(script))
         self.assertEqual(len([line for line in render(script, 70).splitlines() if '[' in line]), 3)
 
+    def test_table_alignment_and_narrow_layout(self):
+        script = r"""
+sp_table_header 0:Domain 10:Created 5:PHP 4:SSL 8:Status 3:WP 7:Size
+sp_table_row example.local 2026-09-06 8.4 "${SP_RED}OFF${SP_RESET}" "${SP_GREEN}ON${SP_RESET}" No 60K
+sp_table_row very-long-domain-name-that-needs-another-line.local 2026-09-03 - OFF LOCKED Yes 100M
+sp_table_footer
+"""
+        rows = render(script).splitlines()
+        self.assertTrue(all(len(row) == 78 for row in rows))
+        for title, value in [('Created', '2026-09-06'), ('SSL', 'OFF'), ('Status', 'ON'),
+                             ('WP', 'No'), ('Size', '60K')]:
+            self.assertEqual(rows[1].index(title), rows[3].index(value))
+        self.assertEqual(rows[1].index('Status'), rows[4].index('LOCKED'))
+        self.assertIn('another-line.local', rows[5])
+        narrow = render(script, 50)
+        self.assertTrue(all(len(row) == 50 for row in narrow.splitlines()))
+        self.assertIn('Status  LOCKED', narrow)
+
     def test_labels_from_every_existing_menu(self):
         entries = []
         for menu in (ROOT / 'shieldpress/modules').rglob('*menu.sh'):

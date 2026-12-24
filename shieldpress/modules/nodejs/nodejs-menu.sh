@@ -1074,9 +1074,7 @@ create_node_domain(){
 list_node_domains(){
     echo ""
     echo "Node.js Domains (PM2 overview):"
-    printf '  %-25s %-7s %-9s %-6s %-10s %-8s %-8s %-10s %s\n' \
-        "DOMAIN" "PORT" "LISTENING" "PM2 ID" "STATUS" "RESTARTS" "PID" "MEMORY" "RUN AS / UPTIME"
-    printf '  %s\n' "----------------------------------------------------------------------------------------------------------------"
+    sp_table_header 0:Domain 5:Port 6:Listen 3:ID 11:Status 8:Restarts 6:PID 6:Memory 10:"User / Up"
     local found=0
     for env in "$DOMAINS_ROOT"/*/config/domain.env; do
         [ -f "$env" ] || continue
@@ -1101,10 +1099,10 @@ list_node_domains(){
         [ -n "$row" ] && IFS='|' read -r pm2_id pm2_state restarts pid uptime memory <<< "$row"
         local listening="no"
         port_is_listening "$NODE_APP_PORT" && listening="yes"
-        printf '  %-25s %-7s %-9s %-6s %-10s %-8s %-8s %-10s %s / %s\n' \
-            "$DOMAIN" "$NODE_APP_PORT" "$listening" "$pm2_id" "$pm2_state" "$restarts" "$pid" \
-            "$(format_pm2_memory "$memory")" "$run_as" "$(format_pm2_uptime "$uptime")"
+        sp_table_row "$DOMAIN" "$NODE_APP_PORT" "$listening" "$pm2_id" "$pm2_state" "$restarts" "$pid" \
+            "$(format_pm2_memory "$memory")" "$run_as / $(format_pm2_uptime "$uptime")"
     done
+    sp_table_footer
     [ "$found" = "0" ] && warn "No Node.js domains found"
 }
 
